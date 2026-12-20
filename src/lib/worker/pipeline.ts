@@ -11,8 +11,10 @@ import {
 } from "../db";
 import { ensureJobWorkspace, toStorageRelative } from "../storage";
 import { generateHyperframesComposition } from "../engines/hyperframes";
+import { resolveSceneBrollAssets } from "../engines/media";
 import { pickNextAutoPilotTopic } from "../engines/rss";
 import { generateScriptAndMetadata } from "../engines/script";
+import { generateInteractiveSlideshowDeck } from "../engines/slideshow";
 import {
   synthesizeBackgroundMusicWav,
   synthesizeVoiceoverAndMusic,
@@ -75,8 +77,27 @@ export async function processVideoJob(jobId: string): Promise<void> {
       jobId,
       "GENERATING",
       "engine",
-      "Synthesizing voiceover track & backing music..."
+      "Resolving B-roll media assets & synthesizing voiceover..."
     );
+
+    const mediaRes = await resolveSceneBrollAssets({
+      script,
+      format: job.format,
+      mediaDir: ws.mediaDir,
+    });
+    for (const w of mediaRes.warnings) {
+      appendJobLog(jobId, "GENERATING", "warn", w);
+    }
+    if (mediaRes.fetchedCount > 0) {
+      updateJob(jobId, { script });
+      appendJobLog(
+        jobId,
+        "GENERATING",
+        "info",
+        `Resolved ${mediaRes.fetchedCount} scene B-roll asset(s) into local job media.`
+      );
+    }
+
     const tts = await synthesizeVoiceoverAndMusic({
       script,
       musicMood: job.musicMood,
@@ -93,23 +114,11 @@ export async function processVideoJob(jobId: string): Promise<void> {
       `Voiceover (${tts.provider}) synthesized: ${tts.durationSec.toFixed(2)}s, ${tts.captions.length} word timings`
     );
 
-    const hf = await generateHyperframesComposition({
-      script,
-      format: job.format,
-      hyperframesDir: ws.hyperframesDir,
-    });
-    appendJobLog(
-      jobId,
-      "GENERATING",
-      "engine",
-      `HyperFrames composition compiled (${hf.elementCount} elements, lint: ${hf.lintSummary})`
-    );
-
     const initialOutputs = {
       ...job.outputs,
       voiceoverPath: toStorageRelative(tts.voiceoverPath),
       bgmPath: tts.bgmPath ? toStorageRelative(tts.bgmPath) : undefined,
-      hyperframesHtmlPath: toStorageRelative(hf.htmlPath),
+      brollAssets: mediaRes.mediaPaths,
     };
     updateJob(jobId, { outputs: initialOutputs, progress: 38 });
 
@@ -143,8 +152,36 @@ export async function processVideoJob(jobId: string): Promise<void> {
       `video-use cut ${editResult.edl.removedSilenceSec.toFixed(2)}s dead space & ${editResult.edl.removedFillerCount} filler(s); loudness normalized to ${editResult.edl.loudnessLufs} LUFS`
     );
 
+    const hf = await generateHyperframesComposition({
+      script,
+      format: job.format,
+      hyperframesDir: ws.hyperframesDir,
+      captions: editResult.edl.captions,
+    });
+    appendJobLog(
+      jobId,
+      "EDITING",
+      "engine",
+      `HyperFrames GSAP composition compiled (${hf.elementCount} elements, lint: ${hf.lintSummary})`
+    );
+
+    const deck = generateInteractiveSlideshowDeck({
+      script,
+      edl: editResult.edl,
+      metadata,
+      slideshowDir: ws.slideshowDir,
+    });
+    appendJobLog(
+      jobId,
+      "EDITING",
+      "info",
+      "Interactive HyperFrames slideshow deck generated with speaker notes & branching telemetry."
+    );
+
     const editedOutputs = {
       ...initialOutputs,
+      hyperframesHtmlPath: toStorageRelative(hf.htmlPath),
+      slideshowHtmlPath: toStorageRelative(deck.wrapperHtmlPath),
       mixedAudioPath: toStorageRelative(editResult.mixedAudioPath),
       captionsAssPath: toStorageRelative(editResult.assPath),
       captionsSrtPath: toStorageRelative(editResult.srtPath),
@@ -323,8 +360,16 @@ export async function reRenderWithOverrides(
       script: job.script,
       format: job.format,
       hyperframesDir: ws.hyperframesDir,
+      captions: editResult.edl.captions,
       hookTitleOverride: mergedOverrides.hookTitle,
       lowerThirdOverride: mergedOverrides.lowerThirdTitle,
+    });
+
+    const deck = generateInteractiveSlideshowDeck({
+      script: job.script,
+      edl: editResult.edl,
+      metadata: job.metadata,
+      slideshowDir: ws.slideshowDir,
     });
 
     updateJob(jobId, { stage: "RENDERING", progress: 70 });
@@ -355,6 +400,7 @@ export async function reRenderWithOverrides(
       colorGrade: mergedOverrides.colorGrade ?? job.colorGrade,
       outputs: {
         ...job.outputs,
+        slideshowHtmlPath: toStorageRelative(deck.wrapperHtmlPath),
         bgmPath: bgmPath ? toStorageRelative(bgmPath) : undefined,
         mixedAudioPath: toStorageRelative(editResult.mixedAudioPath),
         captionsAssPath: toStorageRelative(editResult.assPath),

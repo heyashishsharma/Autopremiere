@@ -1,8 +1,10 @@
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolveChromePath, resolveFfmpegPath, resolveFfprobePath } from "../binaries";
+import { getStorageRoot, resolveStoragePath } from "../storage";
 import type { AutopremiereVideoProps } from "../../remotion/types";
 import type {
   AspectFormat,
@@ -33,6 +35,54 @@ function getRemotionSourceMtimeMs(): number {
     return Date.now();
   }
   return latest;
+}
+
+async function startStorageAssetServer(): Promise<{
+  baseUrl: string;
+  close: () => Promise<void>;
+}> {
+  const root = getStorageRoot();
+  const server = http.createServer((req, res) => {
+    try {
+      const reqPath = decodeURIComponent((req.url || "/").split("?")[0]).replace(
+        /^\/+/,
+        ""
+      );
+      const abs = resolveStoragePath(reqPath);
+      if (!fs.existsSync(abs) || fs.statSync(abs).isDirectory()) {
+        res.writeHead(404);
+        res.end("Not found");
+        return;
+      }
+      const ext = path.extname(abs).toLowerCase();
+      const mime =
+        ext === ".mp4"
+          ? "video/mp4"
+          : ext === ".png"
+          ? "image/png"
+          : ext === ".jpg" || ext === ".jpeg"
+          ? "image/jpeg"
+          : "application/octet-stream";
+      res.writeHead(200, {
+        "Content-Type": mime,
+        "Content-Length": fs.statSync(abs).size,
+        "Access-Control-Allow-Origin": "*",
+      });
+      fs.createReadStream(abs).pipe(res);
+    } catch {
+      res.writeHead(403);
+      res.end("Forbidden");
+    }
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const addr = server.address() as { port: number };
+  return {
+    baseUrl: `http://127.0.0.1:${addr.port}`,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
 }
 
 function getFfmpegGradeFilter(preset: ColorGradePreset): string | null {
@@ -274,6 +324,22 @@ export async function renderJobComposition(params: {
   const ffprobeBin = resolveFfprobePath();
   let engineUsed: RenderArtifact["engine"] = "remotion+ffmpeg";
 
+  const hasBroll = script.scenes.some((s) => Boolean(s.brollUrl));
+  const assetServer = hasBroll ? await startStorageAssetServer() : null;
+  const renderInputProps: AutopremiereVideoProps = assetServer
+    ? {
+        ...inputProps,
+        scenes: inputProps.scenes.map((s) => ({
+          ...s,
+          brollUrl: s.brollUrl
+            ? s.brollUrl.startsWith("http")
+              ? s.brollUrl
+              : `${assetServer.baseUrl}/${s.brollUrl}`
+            : undefined,
+        })),
+      }
+    : inputProps;
+
   try {
     onProgress?.(5, `Bundling Remotion composition (${format} ${width}x${height} @ ${fps}fps)...`);
     const serveUrl = await getRemotionBundle();
@@ -284,7 +350,7 @@ export async function renderJobComposition(params: {
     const composition = await selectComposition({
       serveUrl,
       id: compositionId,
-      inputProps: inputProps as unknown as Record<string, unknown>,
+      inputProps: renderInputProps as unknown as Record<string, unknown>,
       browserExecutable,
     });
 
@@ -296,7 +362,7 @@ export async function renderJobComposition(params: {
         serveUrl,
         codec: "h264",
         outputLocation: silentVideoPath,
-        inputProps: inputProps as unknown as Record<string, unknown>,
+        inputProps: renderInputProps as unknown as Record<string, unknown>,
         browserExecutable,
         crf: qualityToCrf(quality),
         muted: true,
@@ -329,7 +395,7 @@ export async function renderJobComposition(params: {
         composition,
         serveUrl,
         outputDir: framesDir,
-        inputProps: inputProps as unknown as Record<string, unknown>,
+        inputProps: renderInputProps as unknown as Record<string, unknown>,
         browserExecutable,
         imageFormat: "jpeg",
         jpegQuality: quality === "high" ? 95 : quality === "draft" ? 80 : 90,
@@ -430,6 +496,10 @@ export async function renderJobComposition(params: {
       editDir,
       outMp4Path: finalMp4Path,
     });
+  } finally {
+    if (assetServer) {
+      await assetServer.close();
+    }
   }
 
   const stat = fs.statSync(finalMp4Path);

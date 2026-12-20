@@ -20,7 +20,9 @@ export function getDataRoot(): string {
 export interface JobWorkspace {
   root: string;
   audioDir: string;
+  mediaDir: string;
   hyperframesDir: string;
+  slideshowDir: string;
   editDir: string;
   renderDir: string;
 }
@@ -29,15 +31,33 @@ export function ensureJobWorkspace(jobId: string): JobWorkspace {
   const storageRoot = getStorageRoot();
   const root = path.join(storageRoot, "jobs", jobId);
   const audioDir = path.join(root, "audio");
+  const mediaDir = path.join(root, "media");
   const hyperframesDir = path.join(root, "hyperframes");
+  const slideshowDir = path.join(root, "slideshow");
   const editDir = path.join(root, "edit");
   const renderDir = path.join(storageRoot, "renders", jobId);
 
-  for (const dir of [root, audioDir, hyperframesDir, editDir, renderDir]) {
+  for (const dir of [
+    root,
+    audioDir,
+    mediaDir,
+    hyperframesDir,
+    slideshowDir,
+    editDir,
+    renderDir,
+  ]) {
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  return { root, audioDir, hyperframesDir, editDir, renderDir };
+  return {
+    root,
+    audioDir,
+    mediaDir,
+    hyperframesDir,
+    slideshowDir,
+    editDir,
+    renderDir,
+  };
 }
 
 export function toStorageRelative(absPath: string): string {

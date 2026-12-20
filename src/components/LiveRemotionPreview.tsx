@@ -44,7 +44,14 @@ export function LiveRemotionPreview({
         overrides.lowerThirdSubtitle ||
         script?.lowerThirdSubtitle ||
         "Autopremiere Brief",
-      scenes: script?.scenes ?? [],
+      scenes: (script?.scenes ?? []).map((s) => ({
+        ...s,
+        brollUrl: s.brollUrl
+          ? s.brollUrl.startsWith("http") || s.brollUrl.startsWith("/api/")
+            ? s.brollUrl
+            : `/api/storage/${s.brollUrl}`
+          : undefined,
+      })),
       captions,
       captionsEnabled: overrides.captionsEnabled !== false,
       captionStyle: overrides.captionStyle ?? "bold_pop",

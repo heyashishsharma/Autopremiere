@@ -1,5 +1,5 @@
 import React from "react";
-import { interpolate } from "remotion";
+import { Img, Video, interpolate } from "remotion";
 import type {
   CharacterAction,
   CharacterExpression,
@@ -12,6 +12,7 @@ import type {
 
 interface SceneCanvasProps {
   visuals: StorySceneVisuals;
+  brollMediaUrl?: string;
   accentColor: string;
   timeSec: number;
   sceneTimeSec: number;
@@ -798,6 +799,7 @@ const WeatherOverlay: React.FC<{
 
 export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
   visuals,
+  brollMediaUrl,
   accentColor,
   timeSec,
   sceneTimeSec,
@@ -832,6 +834,8 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
   const charY = isVertical ? height * 0.62 : height * 0.59;
   const charScale = isVertical ? 2.15 : 1.55;
 
+  const isVideoBroll = Boolean(brollMediaUrl && /\.mp4(\?|$)/i.test(brollMediaUrl));
+
   return (
     <div
       style={{
@@ -842,42 +846,69 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
         transformOrigin: "center center",
       }}
     >
-      <svg
-        width="100%"
-        height="100%"
-        viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="xMidYMid slice"
-      >
-        <EnvironmentBackdrop
-          env={visuals.environment}
-          mood={visuals.lightingMood}
-          timeSec={timeSec}
-          sceneTimeSec={sceneTimeSec}
-          vw={width}
-          vh={height}
-        />
+      {brollMediaUrl ? (
+        isVideoBroll ? (
+          <Video
+            src={brollMediaUrl}
+            muted
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+            }}
+          />
+        ) : (
+          <Img
+            src={brollMediaUrl}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+            }}
+          />
+        )
+      ) : (
+        <svg
+          width="100%"
+          height="100%"
+          viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio="xMidYMid slice"
+        >
+          <EnvironmentBackdrop
+            env={visuals.environment}
+            mood={visuals.lightingMood}
+            timeSec={timeSec}
+            sceneTimeSec={sceneTimeSec}
+            vw={width}
+            vh={height}
+          />
 
-        <StoryCharacter
-          action={visuals.characterAction}
-          expression={visuals.characterExpression}
-          prop={visuals.prop}
-          jacketColor={visuals.jacketColor || "#0284c7"}
-          hairColor={visuals.hairColor || "#1e293b"}
-          skinTone={visuals.skinTone || "#f1c27d"}
-          accentColor={accentColor}
-          timeSec={timeSec}
-          x={charX}
-          y={charY}
-          scale={charScale}
-        />
+          <StoryCharacter
+            action={visuals.characterAction}
+            expression={visuals.characterExpression}
+            prop={visuals.prop}
+            jacketColor={visuals.jacketColor || "#0284c7"}
+            hairColor={visuals.hairColor || "#1e293b"}
+            skinTone={visuals.skinTone || "#f1c27d"}
+            accentColor={accentColor}
+            timeSec={timeSec}
+            x={charX}
+            y={charY}
+            scale={charScale}
+          />
 
-        <WeatherOverlay
-          effect={visuals.weatherEffect}
-          timeSec={timeSec}
-          vw={width}
-          vh={height}
-        />
-      </svg>
+          <WeatherOverlay
+            effect={visuals.weatherEffect}
+            timeSec={timeSec}
+            vw={width}
+            vh={height}
+          />
+        </svg>
+      )}
 
       {/* Subtle Cinematic Vignette & Contrast Guard for Subtitles */}
       <div

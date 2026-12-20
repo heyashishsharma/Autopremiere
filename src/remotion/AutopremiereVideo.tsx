@@ -146,10 +146,11 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
     >
       {props.audioSrc ? <Audio src={props.audioSrc} /> : null}
 
-      {/* Full-Screen Storytelling Environment + Animated Character */}
+      {/* Full-Screen Storytelling Environment + Animated Character or B-Roll */}
       <div style={{ position: "absolute", inset: 0, opacity: sceneOpacity }}>
         <StorySceneCanvas
           visuals={visuals}
+          brollMediaUrl={activeScene?.brollUrl}
           accentColor={accent}
           timeSec={timeSec}
           sceneTimeSec={sceneTimeSec}

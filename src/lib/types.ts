@@ -191,6 +191,8 @@ export interface JobOutputs {
   bgmPath?: string;
   mixedAudioPath?: string;
   hyperframesHtmlPath?: string;
+  slideshowHtmlPath?: string;
+  brollAssets?: string[];
   captionsAssPath?: string;
   captionsSrtPath?: string;
   thumbnailPath?: string;

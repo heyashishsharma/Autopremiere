@@ -107,7 +107,7 @@ export function AutopremiereDashboard() {
 
   // Studio (Timeline & Preview) state
   const [previewMode, setPreviewMode] = useState<
-    "remotion" | "mp4" | "hyperframes"
+    "remotion" | "mp4" | "hyperframes" | "slideshow"
   >("remotion");
   const [previewFormat, setPreviewFormat] = useState<"9:16" | "16:9">("9:16");
   const [studioPanelTab, setStudioPanelTab] = useState<"edit" | "exports">("edit");
@@ -1140,6 +1140,7 @@ export function AutopremiereDashboard() {
                         { id: "remotion", label: "Live Player" },
                         { id: "mp4", label: "Exported MP4" },
                         { id: "hyperframes", label: "HyperFrames" },
+                        { id: "slideshow", label: "Slideshow" },
                       ] as const
                     ).map((m) => (
                       <button
@@ -1210,21 +1211,49 @@ export function AutopremiereDashboard() {
                           MP4 render in progress ({selectedJob.progress}%).
                         </div>
                       )
-                    ) : selectedJob.outputs.hyperframesHtmlPath ? (
-                      <div className="flex justify-center rounded-2xl border border-slate-200 bg-slate-100/80 p-5">
+                    ) : previewMode === "hyperframes" ? (
+                      selectedJob.outputs.hyperframesHtmlPath ? (
+                        <div className="flex justify-center rounded-2xl border border-slate-200 bg-slate-100/80 p-5">
+                          <iframe
+                            title="HyperFrames Composition"
+                            src={`/api/storage/${selectedJob.outputs.hyperframesHtmlPath}`}
+                            className={
+                              previewFormat === "9:16"
+                                ? "h-[520px] w-[292px] rounded-xl border border-slate-300 bg-slate-950 shadow-lg"
+                                : "h-[340px] w-full rounded-xl border border-slate-300 bg-slate-950 shadow-lg"
+                            }
+                          />
+                        </div>
+                      ) : (
+                        <div className="p-12 text-center text-sm text-slate-500">
+                          HyperFrames composition not generated yet.
+                        </div>
+                      )
+                    ) : selectedJob.outputs.slideshowHtmlPath ? (
+                      <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-100/80 p-4">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-slate-600">
+                            Use ← / → to step fragments & slides · Press P for Presenter Notes
+                          </span>
+                          <a
+                            href={`/api/storage/${selectedJob.outputs.slideshowHtmlPath}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                          >
+                            Open Presenter View
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        </div>
                         <iframe
-                          title="HyperFrames Composition"
-                          src={`/api/storage/${selectedJob.outputs.hyperframesHtmlPath}`}
-                          className={
-                            previewFormat === "9:16"
-                              ? "h-[520px] w-[292px] rounded-xl border border-slate-300 bg-slate-950 shadow-lg"
-                              : "h-[340px] w-full rounded-xl border border-slate-300 bg-slate-950 shadow-lg"
-                          }
+                          title="HyperFrames Interactive Slideshow"
+                          src={`/api/storage/${selectedJob.outputs.slideshowHtmlPath}`}
+                          className="h-[360px] w-full rounded-xl border border-slate-300 bg-slate-950 shadow-lg"
                         />
                       </div>
                     ) : (
                       <div className="p-12 text-center text-sm text-slate-500">
-                        HyperFrames composition not generated yet.
+                        Interactive slideshow deck not generated yet.
                       </div>
                     )}
                   </Card>
@@ -1521,6 +1550,16 @@ export function AutopremiereDashboard() {
                               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                             >
                               thumbnail.jpg
+                            </a>
+                          ) : null}
+                          {selectedJob.outputs.slideshowHtmlPath ? (
+                            <a
+                              href={`/api/storage/${selectedJob.outputs.slideshowHtmlPath}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                            >
+                              Present Slideshow ↗
                             </a>
                           ) : null}
                         </div>
