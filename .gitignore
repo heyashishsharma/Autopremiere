@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+dist/
+storage/
+data/
+.env
+.env.local
+*.db
+*.db-shm
+*.db-wal
+*.mp4
+*.wav
+*.mp3
+npm-debug.log*
+.DS_Store
