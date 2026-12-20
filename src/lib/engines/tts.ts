@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { resolveFfprobePath } from "../binaries";
 import { getEnvValue } from "../env";
-import type { CaptionWord, MusicMood, VideoScript } from "../types";
+import type { CaptionWord, MusicMood, VideoLanguage, VideoScript } from "../types";
 
 const execFileAsync = promisify(execFile);
 
@@ -438,6 +438,7 @@ async function tryElevenLabsSynthesis(params: {
 async function tryGeminiTts(params: {
   apiKey: string;
   text: string;
+  language: VideoLanguage;
   audioDir: string;
   warnings: string[];
 }): Promise<{
@@ -446,6 +447,10 @@ async function tryGeminiTts(params: {
   durationSec: number;
 } | null> {
   const models = ["gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview"];
+  const promptPrefix =
+    params.language === "hi"
+      ? "Read this Hindi Devanagari short-form story narration naturally with clear expressive Hindi pronunciation:"
+      : "Read this short-form video narration naturally with clear storytelling pacing:";
   for (const model of models) {
     try {
       const res = await fetch(
@@ -460,7 +465,7 @@ async function tryGeminiTts(params: {
               {
                 parts: [
                   {
-                    text: `Read this short-form video narration naturally with clear storytelling pacing:\n\n${params.text}`,
+                    text: `${promptPrefix}\n\n${params.text}`,
                   },
                 ],
               },
@@ -524,6 +529,7 @@ async function tryGeminiTts(params: {
 export async function synthesizeVoiceoverAndMusic(params: {
   script: VideoScript;
   musicMood: MusicMood;
+  language?: VideoLanguage;
   audioDir: string;
 }): Promise<{
   voiceoverPath: string;
@@ -534,6 +540,7 @@ export async function synthesizeVoiceoverAndMusic(params: {
   warnings: string[];
 }> {
   const { script, musicMood, audioDir } = params;
+  const language: VideoLanguage = params.language === "hi" ? "hi" : "en";
   const warnings: string[] = [];
   const elevenKey = getEnvValue("ELEVENLABS_API_KEY");
   const voiceId = getEnvValue("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb");
@@ -575,6 +582,7 @@ export async function synthesizeVoiceoverAndMusic(params: {
     const gemResult = await tryGeminiTts({
       apiKey: geminiKey,
       text: script.narrationFullText,
+      language,
       audioDir,
       warnings,
     });

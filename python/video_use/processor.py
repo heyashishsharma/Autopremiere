@@ -340,6 +340,7 @@ def write_caption_files(
     width: int,
     height: int,
     caption_style: str,
+    language: str = "en",
 ) -> None:
     # Chunk into energetic 2-word uppercase blocks (video-use default)
     chunks: list[tuple[float, float, str]] = []
@@ -354,6 +355,7 @@ def write_caption_files(
 
     font_size = 76 if height >= 1600 else 58
     margin_v = int(height * 0.18) if height >= 1600 else int(height * 0.10)
+    font_name = "Nirmala UI" if language == "hi" else "Arial Black"
     primary_color = "&H00FFFF00" if caption_style == "neon_pill" else "&H00FFFFFF"
     outline_color = "&H00000000"
 
@@ -367,7 +369,7 @@ def write_caption_files(
         "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Default,Arial Black,{font_size},{primary_color},&H0038BDF8,{outline_color},&H80000000,-1,0,0,0,100,100,1,0,1,5,2,2,40,40,{margin_v},1",
+        f"Style: Default,{font_name},{font_size},{primary_color},&H0038BDF8,{outline_color},&H80000000,-1,0,0,0,100,100,1,0,1,5,2,2,40,40,{margin_v},1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -404,6 +406,8 @@ def main() -> int:
     music_volume = float(cfg.get("musicVolume", 0.25))
     ducking_ratio = float(cfg.get("duckingRatio", 0.75))
     caption_style = cfg.get("captionStyle", "bold_pop")
+    language = cfg.get("language", "en")
+    max_duration_sec = min(60.0, max(10.0, float(cfg.get("maxDurationSec", 60.0))))
     width = int(cfg.get("width", 1080))
     height = int(cfg.get("height", 1920))
 
@@ -425,6 +429,36 @@ def main() -> int:
     )
 
     edited_dur = probe_duration(ffprobe_bin, mixed_audio)
+    # Enforce hard duration cap (never exceeding user selected length or 60s)
+    if edited_dur > max_duration_sec + 0.15:
+        speed = min(1.45, edited_dur / max_duration_sec)
+        capped_audio = os.path.join(edit_dir, "mixed_audio_capped.wav")
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-i",
+            mixed_audio,
+            "-af",
+            f"atempo={speed:.4f},atrim=0:{max_duration_sec:.3f}",
+            "-ar",
+            "44100",
+            "-ac",
+            "2",
+            capped_audio,
+        ]
+        subprocess.run(cmd, capture_output=True, text=True, check=True)
+        os.replace(capped_audio, mixed_audio)
+        edited_dur = probe_duration(ffprobe_bin, mixed_audio)
+        remapped_captions = [
+            {
+                **c,
+                "startSec": round(float(c["startSec"]) / speed, 3),
+                "endSec": round(min(max_duration_sec, float(c["endSec"]) / speed), 3),
+            }
+            for c in remapped_captions
+            if float(c["startSec"]) / speed < max_duration_sec
+        ]
+
     removed_silence_sec = round(
         sum(
             float(seg["endSec"]) - float(seg["startSec"])
@@ -437,7 +471,7 @@ def main() -> int:
     ass_path = os.path.join(edit_dir, "captions.ass")
     srt_path = os.path.join(edit_dir, "captions.srt")
     write_caption_files(
-        remapped_captions, ass_path, srt_path, width, height, caption_style
+        remapped_captions, ass_path, srt_path, width, height, caption_style, language
     )
 
     edl = {

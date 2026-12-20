@@ -139,7 +139,7 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
         backgroundColor: "#05070c",
         color: "#f8fafc",
         fontFamily:
-          "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
+          '"Nirmala UI", "Noto Sans Devanagari", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
         filter: getGradeFilter(props.colorGrade),
         overflow: "hidden",
       }}

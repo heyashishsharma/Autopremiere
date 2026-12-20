@@ -10,6 +10,7 @@ export type JobStage =
   | "FAILED";
 
 export type AspectFormat = "9:16" | "16:9" | "both";
+export type VideoLanguage = "en" | "hi";
 export type QualityPreset = "draft" | "standard" | "high";
 export type ColorGradePreset =
   | "cinematic_warm"
@@ -210,6 +211,8 @@ export interface VideoJob {
   autopilot: boolean;
   approvalRequired: boolean;
   format: AspectFormat;
+  language: VideoLanguage;
+  targetDurationSec: number;
   targetPlatforms: SocialPlatform[];
   quality: QualityPreset;
   musicMood: MusicMood;
@@ -271,6 +274,8 @@ export interface AutoPilotState {
   rssFeeds: string[];
   defaultPlatforms: SocialPlatform[];
   defaultFormat: AspectFormat;
+  defaultLanguage: VideoLanguage;
+  defaultDurationSec: number;
   defaultColorGrade: ColorGradePreset;
   defaultMusicMood: MusicMood;
   totalRuns: number;

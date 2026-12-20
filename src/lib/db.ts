@@ -17,6 +17,7 @@ import type {
   SocialPlatform,
   TimelineOverrides,
   VideoJob,
+  VideoLanguage,
   VideoMetadata,
   VideoScript,
 } from "./types";
@@ -83,6 +84,8 @@ function initSchema(db: SqliteDatabase): void {
       autopilot INTEGER NOT NULL DEFAULT 0,
       approval_required INTEGER NOT NULL DEFAULT 1,
       format TEXT NOT NULL DEFAULT '9:16',
+      language TEXT NOT NULL DEFAULT 'en',
+      target_duration_sec INTEGER NOT NULL DEFAULT 30,
       target_platforms_json TEXT NOT NULL DEFAULT '["youtube","tiktok","instagram"]',
       quality TEXT NOT NULL DEFAULT 'standard',
       music_mood TEXT NOT NULL DEFAULT 'energetic',
@@ -148,6 +151,8 @@ function initSchema(db: SqliteDatabase): void {
       rss_feeds_json TEXT NOT NULL,
       default_platforms_json TEXT NOT NULL,
       default_format TEXT NOT NULL DEFAULT '9:16',
+      default_language TEXT NOT NULL DEFAULT 'en',
+      default_duration_sec INTEGER NOT NULL DEFAULT 30,
       default_color_grade TEXT NOT NULL DEFAULT 'cinematic_warm',
       default_music_mood TEXT NOT NULL DEFAULT 'energetic',
       total_runs INTEGER NOT NULL DEFAULT 0,
@@ -160,6 +165,20 @@ function initSchema(db: SqliteDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_pub_logs_job ON publishing_logs(job_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_sched_posts_time ON scheduled_posts(scheduled_for, status);
   `);
+
+  // Safe migrations for existing SQLite databases
+  for (const stmt of [
+    "ALTER TABLE jobs ADD COLUMN language TEXT NOT NULL DEFAULT 'en'",
+    "ALTER TABLE jobs ADD COLUMN target_duration_sec INTEGER NOT NULL DEFAULT 30",
+    "ALTER TABLE autopilot_state ADD COLUMN default_language TEXT NOT NULL DEFAULT 'en'",
+    "ALTER TABLE autopilot_state ADD COLUMN default_duration_sec INTEGER NOT NULL DEFAULT 30",
+  ]) {
+    try {
+      db.exec(stmt);
+    } catch {
+      // Column already exists
+    }
+  }
 
   const defaultFeeds = getEnvValue(
     "AUTOPILOT_RSS_FEEDS",
@@ -214,6 +233,8 @@ function rowToJob(row: Record<string, unknown>): VideoJob {
     autopilot: Boolean(row.autopilot),
     approvalRequired: Boolean(row.approval_required),
     format: (row.format as AspectFormat) || "9:16",
+    language: (row.language as VideoLanguage) || "en",
+    targetDurationSec: Math.min(60, Math.max(10, Number(row.target_duration_sec ?? 30))),
     targetPlatforms: safeJsonParse<SocialPlatform[]>(row.target_platforms_json, ["youtube"]),
     quality: (row.quality as QualityPreset) || "standard",
     musicMood: (row.music_mood as MusicMood) || "energetic",
@@ -239,6 +260,8 @@ export interface CreateJobInput {
   autopilot?: boolean;
   approvalRequired?: boolean;
   format?: AspectFormat;
+  language?: VideoLanguage;
+  targetDurationSec?: number;
   targetPlatforms?: SocialPlatform[];
   quality?: QualityPreset;
   musicMood?: MusicMood;
@@ -248,13 +271,19 @@ export interface CreateJobInput {
 export function createJob(input: CreateJobInput): VideoJob {
   const db = openSqlite();
   const now = new Date().toISOString();
+  const clampedDuration = Math.min(
+    60,
+    Math.max(10, Math.round(Number(input.targetDurationSec ?? 30)))
+  );
+  const lang: VideoLanguage = input.language === "hi" ? "hi" : "en";
+
   db.prepare(
     `INSERT INTO jobs (
       id, campaign_id, topic, source_type, source_url, stage, progress,
-      autopilot, approval_required, format, target_platforms_json,
-      quality, music_mood, color_grade, overrides_json, outputs_json,
-      created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, 'QUEUED', 0, ?, ?, ?, ?, ?, ?, ?, '{}', '{"renders":[]}', ?, ?)`
+      autopilot, approval_required, format, language, target_duration_sec,
+      target_platforms_json, quality, music_mood, color_grade, overrides_json,
+      outputs_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, 'QUEUED', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', '{"renders":[]}', ?, ?)`
   ).run(
     input.id,
     input.campaignId ?? null,
@@ -264,6 +293,8 @@ export function createJob(input: CreateJobInput): VideoJob {
     input.autopilot ? 1 : 0,
     input.approvalRequired ? 1 : 0,
     input.format ?? "9:16",
+    lang,
+    clampedDuration,
     JSON.stringify(input.targetPlatforms ?? ["youtube", "tiktok", "instagram"]),
     input.quality ?? "standard",
     input.musicMood ?? "energetic",
@@ -272,7 +303,12 @@ export function createJob(input: CreateJobInput): VideoJob {
     now
   );
 
-  appendJobLog(input.id, "QUEUED", "info", `Job queued: "${input.topic}"`);
+  appendJobLog(
+    input.id,
+    "QUEUED",
+    "info",
+    `Job queued (${lang.toUpperCase()}, target ${clampedDuration}s): "${input.topic}"`
+  );
   return getJobById(input.id)!;
 }
 
@@ -550,6 +586,8 @@ export function getAutoPilotState(): AutoPilotState {
     rssFeeds: safeJsonParse<string[]>(row.rss_feeds_json, []),
     defaultPlatforms: safeJsonParse<SocialPlatform[]>(row.default_platforms_json, ["youtube"]),
     defaultFormat: (row.default_format as AspectFormat) || "9:16",
+    defaultLanguage: (row.default_language as VideoLanguage) || "en",
+    defaultDurationSec: Math.min(60, Math.max(10, Number(row.default_duration_sec ?? 30))),
     defaultColorGrade: (row.default_color_grade as ColorGradePreset) || "cinematic_warm",
     defaultMusicMood: (row.default_music_mood as MusicMood) || "energetic",
     totalRuns: Number(row.total_runs ?? 0),
@@ -570,6 +608,8 @@ export function updateAutoPilotState(patch: Partial<AutoPilotState>): AutoPilotS
       rss_feeds_json = ?,
       default_platforms_json = ?,
       default_format = ?,
+      default_language = ?,
+      default_duration_sec = ?,
       default_color_grade = ?,
       default_music_mood = ?,
       total_runs = ?,
@@ -583,6 +623,8 @@ export function updateAutoPilotState(patch: Partial<AutoPilotState>): AutoPilotS
     JSON.stringify(next.rssFeeds),
     JSON.stringify(next.defaultPlatforms),
     next.defaultFormat,
+    next.defaultLanguage,
+    Math.min(60, Math.max(10, Math.round(next.defaultDurationSec || 30))),
     next.defaultColorGrade,
     next.defaultMusicMood,
     next.totalRuns,

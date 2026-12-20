@@ -294,8 +294,11 @@ export async function renderJobComposition(params: {
   const height = isVertical ? 1920 : 1080;
   const fps = 30;
 
-  const durationSec = Math.max(3, edl.editedDurationSec || script.totalDurationSec);
-  const durationInFrames = Math.max(90, Math.round(durationSec * fps));
+  const durationSec = Math.min(
+    60,
+    Math.max(3, edl.editedDurationSec || script.totalDurationSec)
+  );
+  const durationInFrames = Math.min(1800, Math.max(90, Math.round(durationSec * fps)));
   const captions =
     overrides.customCaptions && overrides.customCaptions.length > 0
       ? overrides.customCaptions

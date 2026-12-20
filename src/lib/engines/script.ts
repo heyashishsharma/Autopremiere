@@ -8,6 +8,7 @@ import type {
   StoryboardScene,
   StoryEnvironment,
   StorySceneVisuals,
+  VideoLanguage,
   VideoMetadata,
   VideoScript,
   WeatherEffect,
@@ -94,11 +95,12 @@ const ENV_PALETTES: Record<
   forest_trail: { accent: "#34d399", gradient: ["#051910", "#064e3b"] },
 };
 
-function inferStoryArcVisuals(topic: string): StorySceneVisuals[] {
+function inferStoryArcVisuals(topic: string, count: number): StorySceneVisuals[] {
   const t = topic.toLowerCase();
+  let pool: StorySceneVisuals[];
 
-  if (/(travel|trip|flight|airport|holiday|vacation|hotel|luggage|gadget)/.test(t)) {
-    return [
+  if (/(travel|trip|flight|airport|holiday|vacation|hotel|luggage|gadget|सफर|यात्रा)/.test(t)) {
+    pool = [
       {
         environment: "airport_terminal",
         lightingMood: "golden_hour",
@@ -139,6 +141,19 @@ function inferStoryArcVisuals(topic: string): StorySceneVisuals[] {
         skinTone: "#f1c27d",
       },
       {
+        environment: "mountain_storm",
+        lightingMood: "stormy_blue",
+        weatherEffect: "snow",
+        characterRole: "Traveler",
+        characterAction: "walking",
+        characterExpression: "focused",
+        prop: "backpack",
+        cameraMotion: "push_in",
+        jacketColor: "#0284c7",
+        hairColor: "#1e293b",
+        skinTone: "#f1c27d",
+      },
+      {
         environment: "ocean_horizon",
         lightingMood: "golden_hour",
         weatherEffect: "sunbeams",
@@ -151,11 +166,22 @@ function inferStoryArcVisuals(topic: string): StorySceneVisuals[] {
         hairColor: "#1e293b",
         skinTone: "#f1c27d",
       },
+      {
+        environment: "forest_trail",
+        lightingMood: "golden_hour",
+        weatherEffect: "dust_motes",
+        characterRole: "Traveler",
+        characterAction: "looking_up",
+        characterExpression: "relieved",
+        prop: "compass",
+        cameraMotion: "pan_right",
+        jacketColor: "#0284c7",
+        hairColor: "#1e293b",
+        skinTone: "#f1c27d",
+      },
     ];
-  }
-
-  if (/(survive|survival|struggle|problem|hardship|resilience|human|life|storm|alone)/.test(t)) {
-    return [
+  } else if (/(survive|survival|struggle|problem|hardship|resilience|human|life|storm|alone|जीवन|मुश्किल)/.test(t)) {
+    pool = [
       {
         environment: "mountain_storm",
         lightingMood: "stormy_blue",
@@ -196,6 +222,19 @@ function inferStoryArcVisuals(topic: string): StorySceneVisuals[] {
         skinTone: "#d99b66",
       },
       {
+        environment: "cozy_workshop",
+        lightingMood: "warm_indoor",
+        weatherEffect: "embers",
+        characterRole: "Survivor",
+        characterAction: "holding_prop",
+        characterExpression: "relieved",
+        prop: "coffee_mug",
+        cameraMotion: "push_in",
+        jacketColor: "#b45309",
+        hairColor: "#0f172a",
+        skinTone: "#d99b66",
+      },
+      {
         environment: "ocean_horizon",
         lightingMood: "golden_hour",
         weatherEffect: "sunbeams",
@@ -208,11 +247,22 @@ function inferStoryArcVisuals(topic: string): StorySceneVisuals[] {
         hairColor: "#0f172a",
         skinTone: "#d99b66",
       },
+      {
+        environment: "city_night",
+        lightingMood: "neon_night",
+        weatherEffect: "stars",
+        characterRole: "Survivor",
+        characterAction: "celebrating",
+        characterExpression: "amazed",
+        prop: "none",
+        cameraMotion: "pan_right",
+        jacketColor: "#b45309",
+        hairColor: "#0f172a",
+        skinTone: "#d99b66",
+      },
     ];
-  }
-
-  if (/(ai|tech|code|robot|future|space|cyber|software|digital|video)/.test(t)) {
-    return [
+  } else if (/(ai|tech|code|robot|future|space|cyber|software|digital|video|एआई|तकनीक)/.test(t)) {
+    pool = [
       {
         environment: "cozy_workshop",
         lightingMood: "warm_indoor",
@@ -253,6 +303,19 @@ function inferStoryArcVisuals(topic: string): StorySceneVisuals[] {
         skinTone: "#e0ac69",
       },
       {
+        environment: "airport_terminal",
+        lightingMood: "golden_hour",
+        weatherEffect: "sunbeams",
+        characterRole: "Creator",
+        characterAction: "holding_prop",
+        characterExpression: "amazed",
+        prop: "smart_gadget",
+        cameraMotion: "push_in",
+        jacketColor: "#4f46e5",
+        hairColor: "#111827",
+        skinTone: "#e0ac69",
+      },
+      {
         environment: "tech_lab",
         lightingMood: "cyber_glow",
         weatherEffect: "stars",
@@ -265,63 +328,104 @@ function inferStoryArcVisuals(topic: string): StorySceneVisuals[] {
         hairColor: "#111827",
         skinTone: "#e0ac69",
       },
+      {
+        environment: "ocean_horizon",
+        lightingMood: "golden_hour",
+        weatherEffect: "sunbeams",
+        characterRole: "Visionary",
+        characterAction: "looking_up",
+        characterExpression: "relieved",
+        prop: "camera",
+        cameraMotion: "pan_right",
+        jacketColor: "#4f46e5",
+        hairColor: "#111827",
+        skinTone: "#e0ac69",
+      },
+    ];
+  } else {
+    pool = [
+      {
+        environment: "forest_trail",
+        lightingMood: "golden_hour",
+        weatherEffect: "sunbeams",
+        characterRole: "Explorer",
+        characterAction: "walking",
+        characterExpression: "curious",
+        prop: "backpack",
+        cameraMotion: "push_in",
+        jacketColor: "#0f766e",
+        hairColor: "#1e293b",
+        skinTone: "#e0ac69",
+      },
+      {
+        environment: "city_night",
+        lightingMood: "neon_night",
+        weatherEffect: "rain",
+        characterRole: "Explorer",
+        characterAction: "thinking",
+        characterExpression: "focused",
+        prop: "smart_gadget",
+        cameraMotion: "pan_right",
+        jacketColor: "#0f766e",
+        hairColor: "#1e293b",
+        skinTone: "#e0ac69",
+      },
+      {
+        environment: "cozy_workshop",
+        lightingMood: "warm_indoor",
+        weatherEffect: "embers",
+        characterRole: "Storyteller",
+        characterAction: "holding_prop",
+        characterExpression: "amazed",
+        prop: "lantern",
+        cameraMotion: "pan_left",
+        jacketColor: "#0f766e",
+        hairColor: "#1e293b",
+        skinTone: "#e0ac69",
+      },
+      {
+        environment: "mountain_storm",
+        lightingMood: "stormy_blue",
+        weatherEffect: "snow",
+        characterRole: "Explorer",
+        characterAction: "walking",
+        characterExpression: "determined",
+        prop: "compass",
+        cameraMotion: "push_in",
+        jacketColor: "#0f766e",
+        hairColor: "#1e293b",
+        skinTone: "#e0ac69",
+      },
+      {
+        environment: "ocean_horizon",
+        lightingMood: "golden_hour",
+        weatherEffect: "sunbeams",
+        characterRole: "Explorer",
+        characterAction: "celebrating",
+        characterExpression: "relieved",
+        prop: "compass",
+        cameraMotion: "crane_up",
+        jacketColor: "#0f766e",
+        hairColor: "#1e293b",
+        skinTone: "#e0ac69",
+      },
+      {
+        environment: "desert_expedition",
+        lightingMood: "golden_hour",
+        weatherEffect: "dust_motes",
+        characterRole: "Explorer",
+        characterAction: "looking_up",
+        characterExpression: "amazed",
+        prop: "camera",
+        cameraMotion: "pan_right",
+        jacketColor: "#0f766e",
+        hairColor: "#1e293b",
+        skinTone: "#e0ac69",
+      },
     ];
   }
 
-  return [
-    {
-      environment: "forest_trail",
-      lightingMood: "golden_hour",
-      weatherEffect: "sunbeams",
-      characterRole: "Explorer",
-      characterAction: "walking",
-      characterExpression: "curious",
-      prop: "backpack",
-      cameraMotion: "push_in",
-      jacketColor: "#0f766e",
-      hairColor: "#1e293b",
-      skinTone: "#e0ac69",
-    },
-    {
-      environment: "city_night",
-      lightingMood: "neon_night",
-      weatherEffect: "rain",
-      characterRole: "Explorer",
-      characterAction: "thinking",
-      characterExpression: "focused",
-      prop: "smart_gadget",
-      cameraMotion: "pan_right",
-      jacketColor: "#0f766e",
-      hairColor: "#1e293b",
-      skinTone: "#e0ac69",
-    },
-    {
-      environment: "cozy_workshop",
-      lightingMood: "warm_indoor",
-      weatherEffect: "embers",
-      characterRole: "Storyteller",
-      characterAction: "holding_prop",
-      characterExpression: "amazed",
-      prop: "lantern",
-      cameraMotion: "pan_left",
-      jacketColor: "#0f766e",
-      hairColor: "#1e293b",
-      skinTone: "#e0ac69",
-    },
-    {
-      environment: "ocean_horizon",
-      lightingMood: "golden_hour",
-      weatherEffect: "sunbeams",
-      characterRole: "Explorer",
-      characterAction: "celebrating",
-      characterExpression: "relieved",
-      prop: "compass",
-      cameraMotion: "crane_up",
-      jacketColor: "#0f766e",
-      hairColor: "#1e293b",
-      skinTone: "#e0ac69",
-    },
-  ];
+  return Array.from({ length: count }, (_, i) => pool[i % pool.length]);
 }
 
 function sanitizeVisuals(
@@ -359,7 +463,10 @@ function sanitizeVisuals(
   };
 }
 
-function deriveHashtags(topic: string): string[] {
+function deriveHashtags(topic: string, language: VideoLanguage): string[] {
+  if (language === "hi") {
+    return ["#hindi", "#hindishorts", "#storytelling", "#shorts", "#india"];
+  }
   const stopWords = new Set([
     "the",
     "and",
@@ -392,71 +499,119 @@ function deriveHashtags(topic: string): string[] {
   return tags;
 }
 
-function buildDeterministicScript(topic: string, contextSummary?: string): {
+function sceneCountForDuration(targetDurationSec: number): number {
+  if (targetDurationSec <= 18) return 3;
+  if (targetDurationSec <= 35) return 4;
+  if (targetDurationSec <= 50) return 5;
+  return 6;
+}
+
+function buildDeterministicScript(
+  topic: string,
+  targetDurationSec: number,
+  language: VideoLanguage,
+  contextSummary?: string
+): {
   script: VideoScript;
   metadata: VideoMetadata;
 } {
   const cleanTopic = topic.trim().replace(/\s+/g, " ");
   const shortTitle =
     cleanTopic.length > 44 ? `${cleanTopic.slice(0, 41).trim()}...` : cleanTopic;
+  const count = sceneCountForDuration(targetDurationSec);
+  const perSceneDur = Number((targetDurationSec / count).toFixed(2));
+  const visualArc = inferStoryArcVisuals(cleanTopic, count);
 
-  const hookWords = cleanTopic.split(" ").slice(0, 5).join(" ");
-  const hookTitle = hookWords.toUpperCase();
-  const hookSubtitle = "A SHORT VISUAL STORY";
-
-  const visualArc = inferStoryArcVisuals(cleanTopic);
-  const summarySnippet = contextSummary
-    ? contextSummary.split(".")[0].trim()
-    : `every obstacle along the way forces you to adapt faster than before`;
-
-  const sceneSpecs = [
-    {
-      title: "The Opening Moment",
-      narration: `Imagine stepping right into ${cleanTopic}. Everything starts in a single quiet moment before the storm hits.`,
-      visualPrompt: `Character stepping into ${visualArc[0].environment} holding ${visualArc[0].prop}`,
-      durationSec: 4.5,
-    },
-    {
-      title: "The Turning Point",
-      narration: `Most people stall right here, because ${summarySnippet}.`,
-      visualPrompt: `Character navigating ${visualArc[1].environment} with ${visualArc[1].prop}`,
-      durationSec: 4.5,
-    },
-    {
-      title: "The Breakthrough",
-      narration: `Yet when you keep moving with the right tools in hand, even heavy pressure turns into calm clarity.`,
-      visualPrompt: `Character adapting inside ${visualArc[2].environment}`,
-      durationSec: 4.5,
-    },
-    {
-      title: "The Horizon",
-      narration: `That is how ${shortTitle} stops feeling overwhelming and turns into an unforgettable journey.`,
-      visualPrompt: `Character celebrating at ${visualArc[3].environment}`,
-      durationSec: 4.5,
-    },
-  ];
+  const templates =
+    language === "hi"
+      ? [
+          {
+            title: "शुरुआती पल",
+            narration: `ज़रा सोचिए, जब बात आती है ${cleanTopic} की, तो हर शुरुआत एक शांत लेकिन बड़े बदलाव से होती है।`,
+          },
+          {
+            title: "असली चुनौती",
+            narration: `अक्सर हम यहीं रुक जाते हैं, क्योंकि पुराने तरीके आज की तेज़ रफ़्तार और मुश्किलों का सामना नहीं कर पाते।`,
+          },
+          {
+            title: "नया मोड़",
+            narration: `लेकिन सही समझ और स्मार्ट टूल्स के साथ, वही मुश्किल रास्ता एक आसान और रोमांचक सफर में बदल जाता है।`,
+          },
+          {
+            title: "गहरा असर",
+            narration: `हर छोटे कदम के साथ भरोसा बढ़ता है, और जो काम पहले असंभव लगता था वह अब आंखों के सामने पूरा होने लगता है।`,
+          },
+          {
+            title: "सफलता की दिशा",
+            narration: `जब तकनीक और इंसान की सोच एक साथ चलते हैं, तो हर मंज़िल पहले से कहीं ज़्यादा करीब आ जाती है।`,
+          },
+          {
+            title: "नई शुरुआत",
+            narration: `तो आज ही इस बदलाव को अपनाइए और अपनी कहानी को एक नया मुकाम दीजिए।`,
+          },
+        ]
+      : [
+          {
+            title: "The Opening Moment",
+            narration: `Imagine stepping right into ${cleanTopic}. Everything begins in one quiet moment before momentum takes over.`,
+          },
+          {
+            title: "The Hidden Friction",
+            narration: `Most people stall right here, because ${
+              contextSummary
+                ? contextSummary.split(".")[0].trim()
+                : "old habits crack under pressure when stakes rise"
+            }.`,
+          },
+          {
+            title: "The Turning Point",
+            narration: `Then one smart shift changes the entire pace, turning chaotic obstacles into calm, deliberate progress.`,
+          },
+          {
+            title: "Building Momentum",
+            narration: `With each step forward, clarity compounds and every detail locks together cleanly without wasted motion.`,
+          },
+          {
+            title: "The Breakthrough",
+            narration: `What once felt exhausting now flows effortlessly, giving you back control over both time and craft.`,
+          },
+          {
+            title: "The Horizon",
+            narration: `That is how ${shortTitle} turns from an intimidating challenge into an unforgettable journey.`,
+          },
+        ];
 
   let cursor = 0;
-  const scenes: StoryboardScene[] = sceneSpecs.map((spec, idx) => {
-    const visuals = visualArc[idx % visualArc.length];
+  const scenes: StoryboardScene[] = Array.from({ length: count }, (_, idx) => {
+    const spec = templates[idx % templates.length];
+    const visuals = visualArc[idx];
     const palette = ENV_PALETTES[visuals.environment];
+    const dur =
+      idx === count - 1
+        ? Number(Math.max(2.5, targetDurationSec - cursor).toFixed(2))
+        : perSceneDur;
     const scene: StoryboardScene = {
       id: `scene-${idx + 1}`,
       index: idx,
       title: spec.title,
       narration: spec.narration,
-      visualPrompt: spec.visualPrompt,
+      visualPrompt: `Character in ${visuals.environment} with ${visuals.prop}`,
       accentColor: palette.accent,
       bgGradient: palette.gradient,
       startSec: Number(cursor.toFixed(2)),
-      durationSec: spec.durationSec,
+      durationSec: dur,
       visuals,
     };
-    cursor += spec.durationSec;
+    cursor += dur;
     return scene;
   });
 
-  const hashtags = deriveHashtags(cleanTopic);
+  const hashtags = deriveHashtags(cleanTopic, language);
+  const hookTitle =
+    language === "hi"
+      ? `${cleanTopic.split(" ").slice(0, 5).join(" ")}`
+      : cleanTopic.split(" ").slice(0, 5).join(" ").toUpperCase();
+  const hookSubtitle = language === "hi" ? "एक खास कहानी" : "A SHORT VISUAL STORY";
 
   return {
     script: {
@@ -464,14 +619,15 @@ function buildDeterministicScript(topic: string, contextSummary?: string): {
       hookTitle,
       hookSubtitle,
       lowerThirdTitle: shortTitle,
-      lowerThirdSubtitle: "Story Mode · Autopremiere",
+      lowerThirdSubtitle:
+        language === "hi" ? "हिंदी स्टोरी · Autopremiere" : "Story Mode · Autopremiere",
       narrationFullText: scenes.map((s) => s.narration).join(" "),
-      totalDurationSec: Number(cursor.toFixed(2)),
+      totalDurationSec: Number(targetDurationSec.toFixed(2)),
       scenes,
     },
     metadata: {
       title: `${shortTitle} #Shorts`,
-      description: `${cleanTopic}\n\n${summarySnippet}.\n\n${hashtags.join(" ")}`,
+      description: `${cleanTopic}\n\n${hashtags.join(" ")}`,
       hashtags,
       tags: hashtags.map((h) => h.replace(/^#/, "")),
       category: "Entertainment",
@@ -479,15 +635,31 @@ function buildDeterministicScript(topic: string, contextSummary?: string): {
   };
 }
 
-function buildStoryPrompt(topic: string, contextSummary?: string): string {
+function buildStoryPrompt(
+  topic: string,
+  targetDurationSec: number,
+  language: VideoLanguage,
+  contextSummary?: string
+): string {
+  const count = sceneCountForDuration(targetDurationSec);
+  const targetWords = Math.max(24, Math.min(138, Math.round(targetDurationSec * 2.2)));
+  const perScene = Number((targetDurationSec / count).toFixed(1));
+  const langRule =
+    language === "hi"
+      ? `- LANGUAGE REQUIREMENT: Write ALL spoken "narration", "title", "hookTitle", "hookSubtitle", "lowerThirdTitle", "lowerThirdSubtitle", and "metadata" fields in natural, engaging HINDI using Devanagari script (हिंदी). Keep JSON keys, "visualPrompt", and "visuals" enum values in English.`
+      : `- LANGUAGE REQUIREMENT: Write in natural conversational English.`;
+
   return `You are an award-winning short-form visual storyteller and animation director.
-Write a vivid, emotionally engaging 4-scene storytelling narration about: "${topic}".
+Write a vivid, emotionally engaging ${count}-scene storytelling script about: "${topic}".
 ${contextSummary ? `Context: ${contextSummary}` : ""}
 
-IMPORTANT:
-- Write natural spoken storytelling (NOT corporate bullet points or presentation slides!).
-- Give each scene a distinct surrounding environment, weather/lighting, character action, expression, and physical prop that visually tells the story of the topic.
-- Pick from these exact enums:
+STRICT TIMING & LANGUAGE REQUIREMENTS:
+- Total video length MUST fit within ${targetDurationSec} seconds (NEVER more than 60 seconds).
+- Output exactly ${count} scenes, about ${perScene}s each, totaling ${targetDurationSec}s.
+- Total spoken narration across all scenes MUST be around ${targetWords} words so the voiceover finishes cleanly inside ${targetDurationSec} seconds.
+${langRule}
+- Write natural spoken storytelling (NOT corporate bullet points or slides).
+- Assign each scene a distinct surrounding environment, weather/lighting, character action, expression, and physical prop from these exact enums:
   * environment: "airport_terminal" | "city_night" | "mountain_storm" | "ocean_horizon" | "cozy_workshop" | "tech_lab" | "desert_expedition" | "forest_trail"
   * lightingMood: "golden_hour" | "neon_night" | "stormy_blue" | "warm_indoor" | "cyber_glow"
   * weatherEffect: "rain" | "snow" | "embers" | "dust_motes" | "stars" | "sunbeams" | "none"
@@ -498,16 +670,16 @@ IMPORTANT:
 
 Return STRICT JSON matching:
 {
-  "hookTitle": "3-6 WORD CINEMATIC HOOK",
-  "hookSubtitle": "SHORT 2-4 WORD MOOD TAG",
+  "hookTitle": "3-6 word hook title",
+  "hookSubtitle": "2-4 word subtitle",
   "lowerThirdTitle": "short story title",
   "lowerThirdSubtitle": "Story Mode",
   "scenes": [
     {
       "title": "Scene name",
-      "narration": "1-2 vivid spoken storytelling sentences (12-20 words)",
-      "visualPrompt": "Cinematic description of character + surrounding environment + action",
-      "durationSec": 4.5,
+      "narration": "Vivid spoken storytelling sentences",
+      "visualPrompt": "Cinematic English description of character + environment + action",
+      "durationSec": ${perScene},
       "visuals": {
         "environment": "airport_terminal",
         "lightingMood": "golden_hour",
@@ -533,6 +705,8 @@ Return STRICT JSON matching:
 
 function hydrateParsedPayload(
   topic: string,
+  targetDurationSec: number,
+  language: VideoLanguage,
   parsed: {
     hookTitle?: string;
     hookSubtitle?: string;
@@ -553,15 +727,21 @@ function hydrateParsedPayload(
   }
 ): { script: VideoScript; metadata: VideoMetadata } | null {
   if (!parsed.scenes || parsed.scenes.length === 0) return null;
-  const fallbackArc = inferStoryArcVisuals(topic);
+  const limitedScenes = parsed.scenes.slice(0, 6);
+  const fallbackArc = inferStoryArcVisuals(topic, limitedScenes.length);
+
+  const rawTotal =
+    limitedScenes.reduce((acc, s) => acc + Math.max(2, Number(s.durationSec) || 5), 0) ||
+    targetDurationSec;
+  const scale = targetDurationSec / rawTotal;
 
   let cursor = 0;
-  const scenes: StoryboardScene[] = parsed.scenes.slice(0, 6).map((s, idx) => {
-    const dur = Math.max(3.0, Math.min(8.5, Number(s.durationSec) || 4.5));
-    const visuals = sanitizeVisuals(
-      s.visuals,
-      fallbackArc[idx % fallbackArc.length]
-    );
+  const scenes: StoryboardScene[] = limitedScenes.map((s, idx) => {
+    const dur =
+      idx === limitedScenes.length - 1
+        ? Number(Math.max(2.0, targetDurationSec - cursor).toFixed(2))
+        : Number(Math.max(2.0, (Number(s.durationSec) || 5) * scale).toFixed(2));
+    const visuals = sanitizeVisuals(s.visuals, fallbackArc[idx]);
     const palette = ENV_PALETTES[visuals.environment];
     const scene: StoryboardScene = {
       id: `scene-${idx + 1}`,
@@ -582,17 +762,20 @@ function hydrateParsedPayload(
   const hashtags =
     parsed.metadata?.hashtags && parsed.metadata.hashtags.length > 0
       ? parsed.metadata.hashtags
-      : deriveHashtags(topic);
+      : deriveHashtags(topic, language);
 
   return {
     script: {
       topic,
-      hookTitle: parsed.hookTitle || topic.slice(0, 32).toUpperCase(),
-      hookSubtitle: parsed.hookSubtitle || "VISUAL STORY",
+      hookTitle: parsed.hookTitle || topic.slice(0, 32),
+      hookSubtitle:
+        parsed.hookSubtitle || (language === "hi" ? "विज़ुअल स्टोरी" : "VISUAL STORY"),
       lowerThirdTitle: parsed.lowerThirdTitle || topic.slice(0, 42),
-      lowerThirdSubtitle: parsed.lowerThirdSubtitle || "Autopremiere Story",
+      lowerThirdSubtitle:
+        parsed.lowerThirdSubtitle ||
+        (language === "hi" ? "हिंदी स्टोरी · Autopremiere" : "Autopremiere Story"),
       narrationFullText: scenes.map((s) => s.narration).join(" "),
-      totalDurationSec: Number(cursor.toFixed(2)),
+      totalDurationSec: Number(targetDurationSec.toFixed(2)),
       scenes,
     },
     metadata: {
@@ -607,6 +790,8 @@ function hydrateParsedPayload(
 
 async function generateWithGemini(
   topic: string,
+  targetDurationSec: number,
+  language: VideoLanguage,
   contextSummary: string | undefined,
   warnings: string[]
 ): Promise<{ script: VideoScript; metadata: VideoMetadata } | null> {
@@ -618,7 +803,12 @@ async function generateWithGemini(
     "gemini-flash-latest",
     "gemini-3.1-flash-lite-preview",
   ];
-  const prompt = buildStoryPrompt(topic, contextSummary);
+  const prompt = buildStoryPrompt(
+    topic,
+    targetDurationSec,
+    language,
+    contextSummary
+  );
 
   for (const model of models) {
     try {
@@ -636,7 +826,7 @@ async function generateWithGemini(
               responseMimeType: "application/json",
             },
           }),
-          signal: AbortSignal.timeout(20000),
+          signal: AbortSignal.timeout(25000),
         }
       );
 
@@ -657,7 +847,12 @@ async function generateWithGemini(
         .replace(/```$/i, "")
         .trim();
       const parsed = JSON.parse(cleaned);
-      const hydrated = hydrateParsedPayload(topic, parsed);
+      const hydrated = hydrateParsedPayload(
+        topic,
+        targetDurationSec,
+        language,
+        parsed
+      );
       if (hydrated) return hydrated;
     } catch (err) {
       warnings.push(
@@ -670,6 +865,8 @@ async function generateWithGemini(
 
 async function generateWithOpenAI(
   topic: string,
+  targetDurationSec: number,
+  language: VideoLanguage,
   contextSummary: string | undefined,
   warnings: string[]
 ): Promise<{ script: VideoScript; metadata: VideoMetadata } | null> {
@@ -677,7 +874,12 @@ async function generateWithOpenAI(
   if (!apiKey) return null;
 
   const model = getEnvValue("OPENAI_MODEL", "gpt-4o-mini");
-  const prompt = buildStoryPrompt(topic, contextSummary);
+  const prompt = buildStoryPrompt(
+    topic,
+    targetDurationSec,
+    language,
+    contextSummary
+  );
 
   try {
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -706,7 +908,12 @@ async function generateWithOpenAI(
     };
     const raw = data.choices?.[0]?.message?.content;
     if (!raw) return null;
-    return hydrateParsedPayload(topic, JSON.parse(raw));
+    return hydrateParsedPayload(
+      topic,
+      targetDurationSec,
+      language,
+      JSON.parse(raw)
+    );
   } catch (err) {
     warnings.push(
       `OpenAI error: ${err instanceof Error ? err.message : "unknown"}`
@@ -717,25 +924,51 @@ async function generateWithOpenAI(
 
 export async function generateScriptAndMetadata(
   topic: string,
-  contextSummary?: string
+  options?: {
+    targetDurationSec?: number;
+    language?: VideoLanguage;
+    contextSummary?: string;
+  }
 ): Promise<{
   script: VideoScript;
   metadata: VideoMetadata;
   provider: "gemini" | "openai" | "local-synthesizer";
   warnings: string[];
 }> {
+  const targetDurationSec = Math.min(
+    60,
+    Math.max(10, Math.round(options?.targetDurationSec ?? 30))
+  );
+  const language: VideoLanguage = options?.language === "hi" ? "hi" : "en";
   const warnings: string[] = [];
 
-  const geminiResult = await generateWithGemini(topic, contextSummary, warnings);
+  const geminiResult = await generateWithGemini(
+    topic,
+    targetDurationSec,
+    language,
+    options?.contextSummary,
+    warnings
+  );
   if (geminiResult) {
     return { ...geminiResult, provider: "gemini", warnings };
   }
 
-  const openAiResult = await generateWithOpenAI(topic, contextSummary, warnings);
+  const openAiResult = await generateWithOpenAI(
+    topic,
+    targetDurationSec,
+    language,
+    options?.contextSummary,
+    warnings
+  );
   if (openAiResult) {
     return { ...openAiResult, provider: "openai", warnings };
   }
 
-  const fallback = buildDeterministicScript(topic, contextSummary);
+  const fallback = buildDeterministicScript(
+    topic,
+    targetDurationSec,
+    language,
+    options?.contextSummary
+  );
   return { ...fallback, provider: "local-synthesizer", warnings };
 }

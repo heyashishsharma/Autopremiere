@@ -61,7 +61,10 @@ export async function processVideoJob(jobId: string): Promise<void> {
     );
 
     const { script, metadata, provider, warnings: scriptWarnings } =
-      await generateScriptAndMetadata(job.topic);
+      await generateScriptAndMetadata(job.topic, {
+        targetDurationSec: job.targetDurationSec,
+        language: job.language,
+      });
     updateJob(jobId, { script, metadata, progress: 22 });
     for (const w of scriptWarnings) {
       appendJobLog(jobId, "GENERATING", "warn", w);
@@ -101,6 +104,7 @@ export async function processVideoJob(jobId: string): Promise<void> {
     const tts = await synthesizeVoiceoverAndMusic({
       script,
       musicMood: job.musicMood,
+      language: job.language,
       audioDir: ws.audioDir,
     });
 
@@ -141,6 +145,8 @@ export async function processVideoJob(jobId: string): Promise<void> {
       musicVolume: job.overrides.musicVolume ?? 0.25,
       duckingRatio: job.overrides.duckingRatio ?? 0.75,
       captionStyle: job.overrides.captionStyle ?? "bold_pop",
+      language: job.language,
+      maxDurationSec: job.targetDurationSec,
       width: isWide ? 1920 : 1080,
       height: isWide ? 1080 : 1920,
     });
@@ -352,6 +358,8 @@ export async function reRenderWithOverrides(
       musicVolume: mergedOverrides.musicVolume ?? 0.25,
       duckingRatio: mergedOverrides.duckingRatio ?? 0.75,
       captionStyle: mergedOverrides.captionStyle ?? "bold_pop",
+      language: job.language,
+      maxDurationSec: job.targetDurationSec,
       width: isWide ? 1920 : 1080,
       height: isWide ? 1080 : 1920,
     });
@@ -442,6 +450,8 @@ export async function triggerAutoPilotCycle(): Promise<string> {
     autopilot: true,
     approvalRequired: false,
     format: state.defaultFormat,
+    language: state.defaultLanguage,
+    targetDurationSec: state.defaultDurationSec,
     targetPlatforms: state.defaultPlatforms,
     quality: "standard",
     musicMood: state.defaultMusicMood,

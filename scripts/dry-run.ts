@@ -6,14 +6,34 @@ import { processVideoJob } from "../src/lib/worker/pipeline";
 import { resolveStoragePath } from "../src/lib/storage";
 
 async function main() {
+  const rawArgs = process.argv.slice(2);
+  let language: "en" | "hi" = "en";
+  let targetDurationSec = 30;
+  const topicParts: string[] = [];
+
+  for (let i = 0; i < rawArgs.length; i++) {
+    if (rawArgs[i] === "--lang" && rawArgs[i + 1]) {
+      language = rawArgs[++i] === "hi" ? "hi" : "en";
+    } else if (rawArgs[i] === "--duration" && rawArgs[i + 1]) {
+      targetDurationSec = Math.min(
+        60,
+        Math.max(10, Number(rawArgs[++i]) || 30)
+      );
+    } else {
+      topicParts.push(rawArgs[i]);
+    }
+  }
+
   const topic =
-    process.argv.slice(2).join(" ").trim() ||
+    topicParts.join(" ").trim() ||
     "How Autonomous AI Video Engines Edit and Publish Shorts 24/7";
 
   const jobId = `dryrun_${crypto.randomUUID().slice(0, 8)}`;
   console.log(`\n=== Autopremiere End-to-End Dry Run ===`);
-  console.log(`Job ID : ${jobId}`);
-  console.log(`Topic  : ${topic}`);
+  console.log(`Job ID   : ${jobId}`);
+  console.log(`Topic    : ${topic}`);
+  console.log(`Language : ${language}`);
+  console.log(`Duration : <= ${targetDurationSec}s`);
 
   createJob({
     id: jobId,
@@ -22,6 +42,8 @@ async function main() {
     autopilot: true,
     approvalRequired: false,
     format: "9:16",
+    language,
+    targetDurationSec,
     targetPlatforms: ["youtube", "tiktok", "instagram"],
     quality: "draft",
     musicMood: "energetic",

@@ -51,6 +51,13 @@ export async function POST(req: Request) {
     patch.defaultPlatforms = body.defaultPlatforms;
   }
   if (body.defaultFormat) patch.defaultFormat = body.defaultFormat;
+  if (body.defaultLanguage) patch.defaultLanguage = body.defaultLanguage;
+  if (typeof body.defaultDurationSec === "number") {
+    patch.defaultDurationSec = Math.min(
+      60,
+      Math.max(10, Math.round(body.defaultDurationSec))
+    );
+  }
   if (body.defaultColorGrade) patch.defaultColorGrade = body.defaultColorGrade;
   if (body.defaultMusicMood) patch.defaultMusicMood = body.defaultMusicMood;
 

@@ -71,12 +71,20 @@ export const ENV_SCHEMA: EnvSchemaItem[] = [
     description: "HeyGen / HyperFrames cloud avatar & asset integrations",
   },
   {
+    key: "COVERR_API_KEY",
+    label: "Coverr Stock Video API Key",
+    category: "media",
+    secret: true,
+    defaultValue: "",
+    description: "Coverr stock MP4 B-roll fetcher (prioritized ahead of Pexels)",
+  },
+  {
     key: "PEXELS_API_KEY",
     label: "Pexels Stock Media Key",
     category: "media",
     secret: true,
     defaultValue: "",
-    description: "Optional B-roll stock clip & photo fetcher",
+    description: "Optional Pexels B-roll stock clip & photo fallback",
   },
   {
     key: "PUBLISH_MODE",
@@ -188,7 +196,7 @@ export function loadEnvMap(): Record<string, string> {
   const merged: Record<string, string> = {};
   for (const item of ENV_SCHEMA) {
     merged[item.key] =
-      fromFile[item.key] ?? process.env[item.key] ?? item.defaultValue;
+      fromFile[item.key] || process.env[item.key] || item.defaultValue;
   }
   for (const [k, v] of Object.entries(fromFile)) {
     if (!(k in merged)) {

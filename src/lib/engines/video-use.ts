@@ -11,6 +11,7 @@ import type {
   CaptionWord,
   ColorGradePreset,
   EditDecisionList,
+  VideoLanguage,
 } from "../types";
 
 const execFileAsync = promisify(execFile);
@@ -24,6 +25,8 @@ export async function runVideoUsePipeline(params: {
   musicVolume?: number;
   duckingRatio?: number;
   captionStyle?: "bold_pop" | "neon_pill" | "minimal_clean";
+  language?: VideoLanguage;
+  maxDurationSec?: number;
   width?: number;
   height?: number;
 }): Promise<{
@@ -53,6 +56,8 @@ export async function runVideoUsePipeline(params: {
         musicVolume: params.musicVolume ?? 0.25,
         duckingRatio: params.duckingRatio ?? 0.75,
         captionStyle: params.captionStyle ?? "bold_pop",
+        language: params.language ?? "en",
+        maxDurationSec: Math.min(60, Math.max(10, params.maxDurationSec ?? 60)),
         width: params.width ?? 1080,
         height: params.height ?? 1920,
       },

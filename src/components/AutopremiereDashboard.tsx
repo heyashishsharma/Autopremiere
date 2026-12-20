@@ -51,6 +51,7 @@ import type {
   SocialPlatform,
   TimelineOverrides,
   VideoJob,
+  VideoLanguage,
 } from "@/lib/types";
 
 type NavTab = "overview" | "create" | "timeline" | "publishing" | "settings";
@@ -93,6 +94,8 @@ export function AutopremiereDashboard() {
   const [rssTopics, setRssTopics] = useState<RssTopicItem[]>([]);
   const [loadingRss, setLoadingRss] = useState(false);
   const [formatInput, setFormatInput] = useState<AspectFormat>("9:16");
+  const [languageInput, setLanguageInput] = useState<VideoLanguage>("en");
+  const [durationSecInput, setDurationSecInput] = useState<number>(30);
   const [musicMoodInput, setMusicMoodInput] = useState<MusicMood>("energetic");
   const [colorGradeInput, setColorGradeInput] =
     useState<ColorGradePreset>("cinematic_warm");
@@ -297,6 +300,8 @@ export function AutopremiereDashboard() {
           autopilot: runAutopilotInput,
           approvalRequired: !runAutopilotInput,
           format: formatInput,
+          language: languageInput,
+          targetDurationSec: Math.min(60, Math.max(10, durationSecInput)),
           targetPlatforms: platformsInput,
           quality: qualityInput,
           musicMood: musicMoodInput,
@@ -732,6 +737,10 @@ export function AutopremiereDashboard() {
                             <span>·</span>
                             <span>{job.format}</span>
                             <span>·</span>
+                            <span className="font-medium text-slate-700">
+                              {job.language === "hi" ? "हिंदी (HI)" : "EN"} · {job.targetDurationSec}s
+                            </span>
+                            <span>·</span>
                             <span className="capitalize">
                               {job.targetPlatforms.join(", ")}
                             </span>
@@ -999,6 +1008,80 @@ export function AutopremiereDashboard() {
                           );
                         }
                       )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Voice Language & Video Length (Max 60s) */}
+                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Voice & Script Language
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          { id: "en", label: "English (US)" },
+                          { id: "hi", label: "Hindi (हिंदी)" },
+                        ] as const
+                      ).map((lang) => (
+                        <button
+                          key={lang.id}
+                          type="button"
+                          onClick={() => setLanguageInput(lang.id)}
+                          className={cn(
+                            "rounded-xl border py-2.5 text-xs font-semibold transition-all cursor-pointer",
+                            languageInput === lang.id
+                              ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                              : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                          )}
+                        >
+                          {lang.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-2 flex items-center justify-between">
+                      <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        Video Length (Max 60s)
+                      </label>
+                      <span className="font-mono text-xs font-semibold text-indigo-600">
+                        {durationSecInput}s
+                      </span>
+                    </div>
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {[15, 30, 45, 60].map((sec) => (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() => setDurationSecInput(sec)}
+                            className={cn(
+                              "rounded-lg border py-1.5 text-xs font-semibold transition-all cursor-pointer",
+                              durationSecInput === sec
+                                ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                            )}
+                          >
+                            {sec}s
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="range"
+                        min={10}
+                        max={60}
+                        step={5}
+                        value={durationSecInput}
+                        onChange={(e) =>
+                          setDurationSecInput(
+                            Math.min(60, Math.max(10, Number(e.target.value) || 30))
+                          )
+                        }
+                        className="w-full accent-indigo-600 cursor-pointer"
+                      />
                     </div>
                   </div>
                 </div>

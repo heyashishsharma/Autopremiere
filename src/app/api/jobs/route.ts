@@ -17,6 +17,8 @@ const CreateJobSchema = z.object({
   autopilot: z.boolean().default(false),
   approvalRequired: z.boolean().default(true),
   format: z.enum(["9:16", "16:9", "both"]).default("9:16"),
+  language: z.enum(["en", "hi"]).default("en"),
+  targetDurationSec: z.number().int().min(10).max(60).default(30),
   targetPlatforms: z
     .array(z.enum(["youtube", "tiktok", "instagram"]))
     .min(1)
