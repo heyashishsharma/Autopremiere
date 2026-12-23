@@ -120,6 +120,15 @@ export const ENV_SCHEMA: EnvSchemaItem[] = [
       "Pollinations image model (e.g. flux, zimage, openmoss/moss-image, flux-klein)",
   },
   {
+    key: "POLLINATIONS_VIDEO_MODEL",
+    label: "Pollinations Video Model",
+    category: "media",
+    secret: false,
+    defaultValue: "auto",
+    description:
+      "Pollinations video model (auto | bytedance/seedance-1-pro-fast | veo | wan | off). Requires paid pollen balance; auto-animates generated images into MP4 fallback.",
+  },
+  {
     key: "PUBLISH_MODE",
     label: "Publishing Broker Mode",
     category: "publishing",

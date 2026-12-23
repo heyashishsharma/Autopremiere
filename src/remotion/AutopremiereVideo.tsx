@@ -2,6 +2,7 @@ import React from "react";
 import {
   AbsoluteFill,
   Audio,
+  Sequence,
   interpolate,
   spring,
   useCurrentFrame,
@@ -59,24 +60,36 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
   const scenes = props.scenes.length > 0 ? props.scenes : [];
   const rawTotalSceneSec =
     scenes.reduce((acc, s) => acc + Math.max(1, s.durationSec), 0) || totalSec;
-  const scaleFactor = totalSec / rawTotalSceneSec;
 
-  let activeScene = scenes[0];
-  let sceneStartSec = 0;
-  let scaledSceneDuration = totalSec;
-  let accum = 0;
+  let accumFrames = 0;
+  const sceneSlices = scenes.map((s, idx) => {
+    const startFrame = accumFrames;
+    const isLast = idx === scenes.length - 1;
+    const durFrames = isLast
+      ? Math.max(1, durationInFrames - accumFrames)
+      : Math.max(
+          1,
+          Math.round((Math.max(1, s.durationSec) / rawTotalSceneSec) * durationInFrames)
+        );
+    accumFrames += durFrames;
+    return {
+      scene: s,
+      startFrame,
+      durFrames,
+      startSec: startFrame / fps,
+      durationSec: durFrames / fps,
+    };
+  });
 
-  for (const s of scenes) {
-    const dur = Math.max(1, s.durationSec) * scaleFactor;
-    if (timeSec >= accum) {
-      activeScene = s;
-      sceneStartSec = accum;
-      scaledSceneDuration = dur;
-    }
-    accum += dur;
-  }
+  const activeSlice =
+    sceneSlices.find(
+      (sl) => frame >= sl.startFrame && frame < sl.startFrame + sl.durFrames
+    ) ?? sceneSlices[sceneSlices.length - 1];
 
+  const activeScene = activeSlice?.scene;
   const activeSceneIndex = activeScene?.index ?? 0;
+  const sceneStartSec = activeSlice?.startSec ?? 0;
+  const scaledSceneDuration = activeSlice?.durationSec ?? totalSec;
   const sceneTimeSec = Math.max(0, timeSec - sceneStartSec);
   const sceneFrame = Math.round(sceneTimeSec * fps);
 
@@ -128,23 +141,69 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
     >
       {props.audioSrc ? <Audio src={props.audioSrc} /> : null}
 
-      {/* Full-Screen Storytelling Environment + B-Roll + Entrance Zoom Punch */}
-      <div style={{ position: "absolute", inset: 0, opacity: sceneOpacity }}>
-        <StorySceneCanvas
-          visuals={visuals}
-          brollMediaUrl={activeScene?.brollUrl}
-          sceneTitle={activeScene?.title}
-          keyPointValue={activeScene?.keyPointValue}
-          sceneIndex={activeSceneIndex}
-          styleProfile={activeStyle}
-          accentColor={accent}
-          timeSec={timeSec}
-          sceneTimeSec={sceneTimeSec}
-          sceneDurationSec={scaledSceneDuration}
-          width={width}
-          height={height}
-        />
-      </div>
+      {/* Full-Screen Storytelling Environment + Per-Scene Video Sequences */}
+      {sceneSlices.length > 0 ? (
+        sceneSlices.map((slice) => {
+          const sAccent =
+            activeStyle.styleKind !== "auto_story"
+              ? activeStyle.palette.accent
+              : slice.scene.accentColor ?? "#38bdf8";
+          const sVisuals = slice.scene.visuals ?? FALLBACK_VISUALS;
+          return (
+            <Sequence
+              key={slice.scene.id || slice.scene.index}
+              from={slice.startFrame}
+              durationInFrames={slice.durFrames}
+              layout="none"
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  opacity: interpolate(
+                    Math.max(0, timeSec - slice.startSec),
+                    [0, 0.2],
+                    [0.72, 1],
+                    { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
+                  ),
+                }}
+              >
+                <StorySceneCanvas
+                  visuals={sVisuals}
+                  brollMediaUrl={slice.scene.brollUrl}
+                  sceneTitle={slice.scene.title}
+                  keyPointValue={slice.scene.keyPointValue}
+                  sceneIndex={slice.scene.index}
+                  styleProfile={activeStyle}
+                  accentColor={sAccent}
+                  timeSec={timeSec}
+                  sceneTimeSec={Math.max(0, timeSec - slice.startSec)}
+                  sceneDurationSec={slice.durationSec}
+                  width={width}
+                  height={height}
+                />
+              </div>
+            </Sequence>
+          );
+        })
+      ) : (
+        <div style={{ position: "absolute", inset: 0, opacity: sceneOpacity }}>
+          <StorySceneCanvas
+            visuals={visuals}
+            brollMediaUrl={activeScene?.brollUrl}
+            sceneTitle={activeScene?.title}
+            keyPointValue={activeScene?.keyPointValue}
+            sceneIndex={activeSceneIndex}
+            styleProfile={activeStyle}
+            accentColor={accent}
+            timeSec={timeSec}
+            sceneTimeSec={sceneTimeSec}
+            sceneDurationSec={scaledSceneDuration}
+            width={width}
+            height={height}
+          />
+        </div>
+      )}
 
       {/* Atmospheric Light Leaks, Specular Rays & Live Equalizer Bars */}
       <AmbientLightLeakOverlay

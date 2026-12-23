@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { getEnvValue } from "../env";
 import { toStorageRelative } from "../storage";
+import { animateImageToVideoClip } from "./animator";
 import type {
   AnimationStyleId,
   AspectFormat,
@@ -666,6 +667,86 @@ async function fetchPollinationsSceneImage(params: {
   }
 }
 
+/** Pollinations AI native video generator (/video/{prompt}) when paid balance is available. */
+async function fetchPollinationsSceneVideo(params: {
+  prompt: string;
+  apiKey: string;
+  preferredModel?: string;
+  orientation: "portrait" | "landscape";
+  durationSec: number;
+  outDir: string;
+  sceneIdx: number;
+}): Promise<{
+  filePath: string | null;
+  modelUsed?: string;
+  paidRequired?: boolean;
+  quotaExhausted?: boolean;
+  warning?: string;
+}> {
+  const configured = (params.preferredModel || "auto").trim();
+  if (!configured || configured.toLowerCase() === "off" || configured.toLowerCase() === "none") {
+    return { filePath: null };
+  }
+
+  let promptHash = 0;
+  for (let i = 0; i < params.prompt.length; i++) {
+    promptHash = (promptHash * 31 + params.prompt.charCodeAt(i)) | 0;
+  }
+  const seed = (Math.abs(promptHash) % 900000) + 1000 + params.sceneIdx * 97;
+  const cleanPrompt = params.prompt.trim().slice(0, 380);
+  const aspectRatio = params.orientation === "portrait" ? "9:16" : "16:9";
+  const duration = Math.min(8, Math.max(4, Math.round(params.durationSec || 5)));
+
+  const models =
+    configured.toLowerCase() === "auto"
+      ? ["bytedance/seedance-1-pro-fast"]
+      : [configured];
+
+  for (const model of models) {
+    const url = `https://gen.pollinations.ai/video/${encodeURIComponent(
+      cleanPrompt
+    )}?model=${encodeURIComponent(
+      model
+    )}&duration=${duration}&aspectRatio=${aspectRatio}&seed=${seed}&nologo=true`;
+
+    try {
+      const res = await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${params.apiKey}`,
+          "User-Agent": WEB_UA,
+        },
+        signal: AbortSignal.timeout(90000),
+      });
+
+      if (res.status === 402 || res.status === 401 || res.status === 403) {
+        return {
+          filePath: null,
+          paidRequired: true,
+          warning:
+            "Pollinations native /video models require a paid pollen balance; automatically synthesizing animated scene MP4 clips from Pollinations visuals.",
+        };
+      }
+      if (res.status === 429) {
+        return { filePath: null, quotaExhausted: true };
+      }
+      if (!res.ok) continue;
+
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (ct && !ct.includes("video/")) continue;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.byteLength < 40000) continue;
+
+      const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.mp4`);
+      fs.writeFileSync(outFile, buf);
+      return { filePath: outFile, modelUsed: model };
+    } catch {
+      // continue
+    }
+  }
+
+  return { filePath: null };
+}
+
 export async function resolveSceneBrollAssets(params: {
   script: VideoScript;
   format: AspectFormat;
@@ -679,6 +760,7 @@ export async function resolveSceneBrollAssets(params: {
     unsplash?: string;
     pollinations?: string;
     pollinationsModel?: string;
+    pollinationsVideoModel?: string;
     gemini?: string;
     openai?: string;
   };
@@ -698,6 +780,9 @@ export async function resolveSceneBrollAssets(params: {
     apiKeys?.pollinations ?? getEnvValue("POLLINATIONS_API_KEY");
   const pollinationsModel =
     apiKeys?.pollinationsModel ?? (getEnvValue("POLLINATIONS_MODEL") || "flux");
+  const pollinationsVideoModel =
+    apiKeys?.pollinationsVideoModel ??
+    (getEnvValue("POLLINATIONS_VIDEO_MODEL") || "auto");
   const geminiKey = apiKeys?.gemini ?? getEnvValue("GEMINI_API_KEY");
   const openAiKey = apiKeys?.openai ?? getEnvValue("OPENAI_API_KEY");
 
@@ -712,6 +797,7 @@ export async function resolveSceneBrollAssets(params: {
   let geminiBlocked = false;
   let openAiBlocked = false;
   let pollinationsBlocked = false;
+  let pollinationsVideoBlocked = false;
   const usedCoverrIds = new Set<string>();
   const usedUrls = new Set<string>();
 
@@ -770,22 +856,61 @@ export async function resolveSceneBrollAssets(params: {
       moodCue ? `, ${moodCue}` : ""
     }. Continuous borderless edge-to-edge composition filling 100% of frame, no borders, no picture frame, no watermark, no text.`;
 
-    // Priority 0: Authenticated Pollinations AI visual generation for ALL modes when POLLINATIONS_API_KEY is set
+    // Priority 0: Authenticated Pollinations AI visual/video generation for ALL modes when POLLINATIONS_API_KEY is set
     if (pollinationsKey && !pollinationsBlocked) {
-      const poli = await fetchPollinationsSceneImage({
-        prompt: fullArtPrompt,
-        apiKey: pollinationsKey,
-        preferredModel: pollinationsModel,
-        orientation,
-        outDir: mediaDir,
-        sceneIdx: scene.index,
-      });
-      if (poli.warning) pushWarning(poli.warning);
-      if (poli.quotaExhausted) {
-        pollinationsBlocked = true;
-      } else if (poli.filePath) {
-        savedAbs = poli.filePath;
-        sourceLabel = `Pollinations AI (${poli.modelUsed || pollinationsModel}, ${styleKind})`;
+      if (!pollinationsVideoBlocked && pollinationsVideoModel !== "off") {
+        const poliVid = await fetchPollinationsSceneVideo({
+          prompt: fullArtPrompt,
+          apiKey: pollinationsKey,
+          preferredModel: pollinationsVideoModel,
+          orientation,
+          durationSec: scene.durationSec,
+          outDir: mediaDir,
+          sceneIdx: scene.index,
+        });
+        if (poliVid.warning) pushWarning(poliVid.warning);
+        if (poliVid.paidRequired) {
+          pollinationsVideoBlocked = true;
+        } else if (poliVid.filePath) {
+          savedAbs = poliVid.filePath;
+          sourceLabel = `Pollinations AI video (${poliVid.modelUsed || pollinationsVideoModel}, ${styleKind})`;
+        }
+      }
+
+      if (!savedAbs) {
+        const poli = await fetchPollinationsSceneImage({
+          prompt: fullArtPrompt,
+          apiKey: pollinationsKey,
+          preferredModel: pollinationsModel,
+          orientation,
+          outDir: mediaDir,
+          sceneIdx: scene.index,
+        });
+        if (poli.warning) pushWarning(poli.warning);
+        if (poli.quotaExhausted) {
+          pollinationsBlocked = true;
+        } else if (poli.filePath) {
+          if (scene.visuals) {
+            scene.visuals.sceneImagePath = toStorageRelative(poli.filePath);
+          }
+          const animMp4 = path.join(mediaDir, `scene-${scene.index + 1}.mp4`);
+          const animatedPath = await animateImageToVideoClip({
+            imagePath: poli.filePath,
+            outVideoPath: animMp4,
+            durationSec: scene.durationSec,
+            orientation,
+            sceneIdx: scene.index,
+            visuals: scene.visuals,
+            styleKind,
+          });
+          if (animatedPath) {
+            savedAbs = animatedPath;
+            sourceLabel = `Pollinations AI animated video (${poli.modelUsed || pollinationsModel} -> mp4, ${styleKind})`;
+          } else {
+            savedAbs = poli.filePath;
+            sourceLabel = `Pollinations AI (${poli.modelUsed || pollinationsModel}, ${styleKind})`;
+          }
+        }
       }
     }
 
@@ -985,7 +1110,7 @@ export async function resolveSceneBrollAssets(params: {
     if (savedAbs) {
       const rel = toStorageRelative(savedAbs);
       scene.brollUrl = rel;
-      if (scene.visuals) {
+      if (scene.visuals && !scene.visuals.sceneImagePath) {
         scene.visuals.sceneImagePath = rel;
       }
       mediaPaths.push(rel);

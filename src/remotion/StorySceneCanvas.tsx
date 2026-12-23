@@ -1111,6 +1111,11 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
       camRy = Math.sin(animTimeSec * 0.55 + sceneIndex) * 0.9;
     }
     camScale = Math.max(camScale, 1.11) + cutPunch;
+  } else if (isVideoBroll) {
+    // Animated MP4 clip already contains 2.2x supersampled camera travel; add subtle 2.5D tilt & cut punch
+    camScale = 1.04 + cutPunch * 0.75;
+    camRx = Math.cos(animTimeSec * 0.72 + sceneIndex) * 0.85;
+    camRy = Math.sin(animTimeSec * 0.88 + sceneIndex) * 1.05;
   } else {
     if (visuals.cameraMotion === "push_in") {
       camScale = interpolate(progress, [0, 1], [1.01, 1.11]);
@@ -1147,10 +1152,12 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
     .filter(Boolean)
     .join(" ");
 
-  const camTransform =
-    isBrollActive && !isVideoBroll
-      ? `perspective(1200px) scale(${camScale.toFixed(4)}) translate3d(${camTx.toFixed(1)}px, ${camTy.toFixed(1)}px, 0) rotateX(${camRx.toFixed(2)}deg) rotateY(${camRy.toFixed(2)}deg)`
-      : `scale(${camScale.toFixed(4)}) translate(${camTx.toFixed(1)}px, ${camTy.toFixed(1)}px)`;
+  const camTransform = isBrollActive
+    ? `perspective(1200px) scale(${camScale.toFixed(4)}) translate3d(${camTx.toFixed(1)}px, ${camTy.toFixed(1)}px, 0) rotateX(${camRx.toFixed(2)}deg) rotateY(${camRy.toFixed(2)}deg)`
+    : `scale(${camScale.toFixed(4)}) translate(${camTx.toFixed(1)}px, ${camTy.toFixed(1)}px)`;
+
+  const sweepPct = ((animTimeSec * 24 + sceneIndex * 31) % 140) - 20;
+  const beatGlow = 0.16 + 0.1 * Math.sin(animTimeSec * 2.6 + sceneIndex);
 
   return (
     <div
@@ -1173,6 +1180,7 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
         {brollMediaUrl ? (
           isVideoBroll ? (
             <Video
+              key={brollMediaUrl}
               src={brollMediaUrl}
               muted
               loop
@@ -1336,6 +1344,20 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
           vh={height}
         />
       </svg>
+
+      {/* Volumetric Travelling Light Sweep & Atmospheric Aura */}
+      {styleKind !== "paper_cutout" && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `linear-gradient(115deg, transparent ${Math.max(0, sweepPct - 24)}%, ${accentColor}26 ${Math.max(2, sweepPct)}%, transparent ${Math.min(100, sweepPct + 24)}%), radial-gradient(circle at 50% 44%, ${accentColor}1f 0%, transparent 62%)`,
+            opacity: beatGlow * 1.45,
+            mixBlendMode: "screen",
+            pointerEvents: "none",
+          }}
+        />
+      )}
 
       {/* Retro 90s CRT / VHS scanline shimmer overlay */}
       {useScanlines && (

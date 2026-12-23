@@ -57,18 +57,44 @@ async function startStorageAssetServer(): Promise<{
         res.end("Not found");
         return;
       }
+      const stat = fs.statSync(abs);
       const ext = path.extname(abs).toLowerCase();
       const mime =
         ext === ".mp4"
           ? "video/mp4"
+          : ext === ".webm"
+          ? "video/webm"
           : ext === ".png"
           ? "image/png"
           : ext === ".jpg" || ext === ".jpeg"
           ? "image/jpeg"
           : "application/octet-stream";
+
+      const rangeHeader = req.headers.range;
+      if (rangeHeader && (ext === ".mp4" || ext === ".webm")) {
+        const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
+        if (match) {
+          const start = Number.parseInt(match[1], 10);
+          const end = match[2]
+            ? Math.min(stat.size - 1, Number.parseInt(match[2], 10))
+            : stat.size - 1;
+          const chunkSize = Math.max(0, end - start + 1);
+          res.writeHead(206, {
+            "Content-Range": `bytes ${start}-${end}/${stat.size}`,
+            "Accept-Ranges": "bytes",
+            "Content-Length": chunkSize,
+            "Content-Type": mime,
+            "Access-Control-Allow-Origin": "*",
+          });
+          fs.createReadStream(abs, { start, end }).pipe(res);
+          return;
+        }
+      }
+
       res.writeHead(200, {
         "Content-Type": mime,
-        "Content-Length": fs.statSync(abs).size,
+        "Content-Length": stat.size,
+        "Accept-Ranges": "bytes",
         "Access-Control-Allow-Origin": "*",
       });
       fs.createReadStream(abs).pipe(res);
