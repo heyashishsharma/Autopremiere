@@ -62,7 +62,6 @@ async function main() {
     targetPlatforms: ["youtube", "tiktok", "instagram"],
     quality: "draft",
     musicMood: "energetic",
-    colorGrade: "cinematic_warm",
   });
 
   await processVideoJob(jobId);

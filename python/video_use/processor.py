@@ -178,15 +178,20 @@ def remap_captions(
                 clamped_e = min(seg_e, max(clamped_s + 0.06, we))
                 mapped_s = target_base + (clamped_s - seg_s)
                 mapped_e = target_base + (clamped_e - seg_s)
-                remapped.append(
-                    {
-                        "word": raw_word,
-                        "startSec": round(mapped_s, 3),
-                        "endSec": round(mapped_e, 3),
-                        "isFiller": False,
-                        "confidence": cap.get("confidence", 0.96),
-                    }
-                )
+                entry: dict[str, Any] = {
+                    "word": raw_word,
+                    "startSec": round(mapped_s, 3),
+                    "endSec": round(mapped_e, 3),
+                    "isFiller": False,
+                    "confidence": cap.get("confidence", 0.96),
+                }
+                if cap.get("speakerId"):
+                    entry["speakerId"] = cap["speakerId"]
+                if cap.get("speakerName"):
+                    entry["speakerName"] = cap["speakerName"]
+                if cap.get("speakerColor"):
+                    entry["speakerColor"] = cap["speakerColor"]
+                remapped.append(entry)
                 break
 
     return remapped
@@ -402,7 +407,6 @@ def main() -> int:
     bgm_path = cfg.get("bgmPath")
     captions = cfg.get("captions", [])
     edit_dir = cfg["editDir"]
-    color_grade = cfg.get("colorGrade", "cinematic_warm")
     music_volume = float(cfg.get("musicVolume", 0.25))
     ducking_ratio = float(cfg.get("duckingRatio", 0.75))
     caption_style = cfg.get("captionStyle", "bold_pop")
@@ -481,7 +485,6 @@ def main() -> int:
         "removedFillerCount": len(filler_words),
         "fillerWordsFound": filler_words,
         "audioDuckingApplied": ducked,
-        "colorGrade": color_grade,
         "loudnessLufs": -14.0,
         "keepSegments": keep_segments,
         "removedSegments": removed_segments,

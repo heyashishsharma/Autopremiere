@@ -10,7 +10,6 @@ import {
 import type {
   CaptionStyleVariant,
   CaptionWord,
-  ColorGradePreset,
   EditDecisionList,
   VideoLanguage,
 } from "../types";
@@ -22,7 +21,6 @@ export async function runVideoUsePipeline(params: {
   bgmPath: string | null;
   captions: CaptionWord[];
   editDir: string;
-  colorGrade: ColorGradePreset;
   musicVolume?: number;
   duckingRatio?: number;
   captionStyle?: CaptionStyleVariant;
@@ -53,7 +51,6 @@ export async function runVideoUsePipeline(params: {
         bgmPath: params.bgmPath,
         captions: params.captions,
         editDir: params.editDir,
-        colorGrade: params.colorGrade,
         musicVolume: params.musicVolume ?? 0.25,
         duckingRatio: params.duckingRatio ?? 0.75,
         captionStyle: params.captionStyle ?? "bold_pop",

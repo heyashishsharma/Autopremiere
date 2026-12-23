@@ -6,7 +6,6 @@ import type {
   AnimationStyleId,
   AspectFormat,
   AutoPilotState,
-  ColorGradePreset,
   EditDecisionList,
   JobLogEntry,
   JobOutputs,
@@ -255,7 +254,6 @@ function rowToJob(row: Record<string, unknown>): VideoJob {
     targetPlatforms: safeJsonParse<SocialPlatform[]>(row.target_platforms_json, ["youtube"]),
     quality: (row.quality as QualityPreset) || "standard",
     musicMood: (row.music_mood as MusicMood) || "energetic",
-    colorGrade: (row.color_grade as ColorGradePreset) || "cinematic_warm",
     script: safeJsonParse<VideoScript | null>(row.script_json, null),
     edl: safeJsonParse<EditDecisionList | null>(row.edl_json, null),
     overrides: safeJsonParse<TimelineOverrides>(row.overrides_json, {}),
@@ -285,7 +283,6 @@ export interface CreateJobInput {
   targetPlatforms?: SocialPlatform[];
   quality?: QualityPreset;
   musicMood?: MusicMood;
-  colorGrade?: ColorGradePreset;
 }
 
 export function createJob(input: CreateJobInput): VideoJob {
@@ -323,7 +320,7 @@ export function createJob(input: CreateJobInput): VideoJob {
     JSON.stringify(input.targetPlatforms ?? ["youtube", "tiktok", "instagram"]),
     input.quality ?? "standard",
     input.musicMood ?? "energetic",
-    input.colorGrade ?? "cinematic_warm",
+    "none",
     now,
     now
   );
@@ -366,7 +363,6 @@ export function updateJob(
     format: AspectFormat;
     quality: QualityPreset;
     musicMood: MusicMood;
-    colorGrade: ColorGradePreset;
     targetPlatforms: SocialPlatform[];
     approvalRequired: boolean;
   }>
@@ -390,7 +386,6 @@ export function updateJob(
       format = ?,
       quality = ?,
       music_mood = ?,
-      color_grade = ?,
       target_platforms_json = ?,
       approval_required = ?,
       updated_at = ?
@@ -426,7 +421,6 @@ export function updateJob(
     patch.format ?? current.format,
     patch.quality ?? current.quality,
     patch.musicMood ?? current.musicMood,
-    patch.colorGrade ?? current.colorGrade,
     JSON.stringify(patch.targetPlatforms ?? current.targetPlatforms),
     patch.approvalRequired !== undefined
       ? patch.approvalRequired
@@ -613,7 +607,6 @@ export function getAutoPilotState(): AutoPilotState {
     defaultFormat: (row.default_format as AspectFormat) || "9:16",
     defaultLanguage: (row.default_language as VideoLanguage) || "en",
     defaultDurationSec: Math.min(60, Math.max(10, Number(row.default_duration_sec ?? 30))),
-    defaultColorGrade: (row.default_color_grade as ColorGradePreset) || "cinematic_warm",
     defaultMusicMood: (row.default_music_mood as MusicMood) || "energetic",
     totalRuns: Number(row.total_runs ?? 0),
     processedTopics: safeJsonParse<string[]>(row.processed_topics_json, []),
@@ -635,7 +628,6 @@ export function updateAutoPilotState(patch: Partial<AutoPilotState>): AutoPilotS
       default_format = ?,
       default_language = ?,
       default_duration_sec = ?,
-      default_color_grade = ?,
       default_music_mood = ?,
       total_runs = ?,
       processed_topics_json = ?
@@ -650,7 +642,6 @@ export function updateAutoPilotState(patch: Partial<AutoPilotState>): AutoPilotS
     next.defaultFormat,
     next.defaultLanguage,
     Math.min(60, Math.max(10, Math.round(next.defaultDurationSec || 30))),
-    next.defaultColorGrade,
     next.defaultMusicMood,
     next.totalRuns,
     JSON.stringify(next.processedTopics.slice(-50))

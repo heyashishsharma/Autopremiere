@@ -39,9 +39,6 @@ const CreateJobSchema = z.object({
     .default(["youtube", "tiktok", "instagram"]),
   quality: z.enum(["draft", "standard", "high"]).default("standard"),
   musicMood: z.enum(["energetic", "ambient", "lofi", "none"]).default("energetic"),
-  colorGrade: z
-    .enum(["cinematic_warm", "neutral_punch", "cyber_neon", "noir_contrast", "none"])
-    .default("cinematic_warm"),
 });
 
 export async function GET() {

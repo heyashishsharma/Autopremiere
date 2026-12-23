@@ -19,7 +19,7 @@ import {
 import { StorySceneCanvas } from "./StorySceneCanvas";
 import { resolveEffectiveStyleProfile } from "../lib/engines/style-presets";
 import type { AutopremiereVideoProps } from "./types";
-import type { ColorGradePreset, StorySceneVisuals } from "../lib/types";
+import type { StorySceneVisuals } from "../lib/types";
 
 const FALLBACK_VISUALS: StorySceneVisuals = {
   environment: "city_night",
@@ -34,21 +34,6 @@ const FALLBACK_VISUALS: StorySceneVisuals = {
   hairColor: "#1e293b",
   skinTone: "#f1c27d",
 };
-
-function getGradeFilter(preset: ColorGradePreset): string {
-  switch (preset) {
-    case "cinematic_warm":
-      return "contrast(1.08) saturate(1.18) sepia(0.06)";
-    case "neutral_punch":
-      return "contrast(1.12) saturate(1.1) brightness(1.02)";
-    case "cyber_neon":
-      return "contrast(1.16) saturate(1.36) hue-rotate(-6deg)";
-    case "noir_contrast":
-      return "contrast(1.26) saturate(0.45) brightness(0.96)";
-    default:
-      return "none";
-  }
-}
 
 export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
   const frame = useCurrentFrame();
@@ -111,9 +96,11 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
     config: { damping: 16, stiffness: 150 },
   });
 
-  const hasActiveWord = props.captions.some(
+  const activeWord = props.captions.find(
     (w) => timeSec >= w.startSec - 0.05 && timeSec <= w.endSec + 0.14
   );
+  const hasActiveWord = Boolean(activeWord);
+  const activeSpeakerId = activeWord?.speakerId;
 
   const activeStyle = resolveEffectiveStyleProfile(
     props.animationStyle,
@@ -135,7 +122,6 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
         color: "#f8fafc",
         fontFamily:
           '"Nirmala UI", "Noto Sans Devanagari", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
-        filter: getGradeFilter(props.colorGrade),
         overflow: "hidden",
       }}
     >
@@ -175,6 +161,11 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
                   keyPointValue={slice.scene.keyPointValue}
                   sceneIndex={slice.scene.index}
                   styleProfile={activeStyle}
+                  characters={props.characters}
+                  charactersInScene={slice.scene.charactersInScene}
+                  dialogue={slice.scene.dialogue}
+                  hasActiveWord={hasActiveWord}
+                  activeSpeakerId={activeSpeakerId}
                   accentColor={sAccent}
                   timeSec={timeSec}
                   sceneTimeSec={Math.max(0, timeSec - slice.startSec)}
@@ -195,6 +186,11 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
             keyPointValue={activeScene?.keyPointValue}
             sceneIndex={activeSceneIndex}
             styleProfile={activeStyle}
+            characters={props.characters}
+            charactersInScene={activeScene?.charactersInScene}
+            dialogue={activeScene?.dialogue}
+            hasActiveWord={hasActiveWord}
+            activeSpeakerId={activeSpeakerId}
             accentColor={accent}
             timeSec={timeSec}
             sceneTimeSec={sceneTimeSec}
@@ -318,60 +314,62 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
         isVertical={isVertical}
       />
 
-      {/* Compact Lower-Third Editorial Creator Tag */}
-      <div
-        style={{
-          position: "absolute",
-          bottom: isVertical ? 328 : 172,
-          left: isVertical ? 44 : 60,
-          opacity: interpolate(lowerThirdEntrance, [0, 1], [0, 0.94]),
-          transform: `translateX(${interpolate(lowerThirdEntrance, [0, 1], [-28, 0])}px)`,
-          zIndex: 22,
-        }}
-      >
+      {/* Compact Story Location & Tag Badge (shows cleanly in top-left once opening hook clears) */}
+      {!hasHookVisible && (
         <div
           style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-            padding: "10px 18px",
-            borderRadius: 16,
-            backgroundColor: "rgba(6, 10, 22, 0.72)",
-            border: `1px solid ${accent}44`,
-            boxShadow: "0 14px 32px rgba(0, 0, 0, 0.42)",
+            position: "absolute",
+            top: isVertical ? 130 : 100,
+            left: isVertical ? 40 : 56,
+            opacity: interpolate(lowerThirdEntrance, [0, 1], [0, 0.9]),
+            zIndex: 22,
           }}
         >
           <div
             style={{
-              width: 5,
-              height: 32,
-              borderRadius: 999,
-              backgroundColor: accent,
-              boxShadow: `0 0 10px ${accent}`,
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "8px 16px",
+              borderRadius: 14,
+              backgroundColor: "rgba(6, 10, 22, 0.68)",
+              border: `1px solid ${accent}44`,
+              boxShadow: "0 12px 26px rgba(0, 0, 0, 0.36)",
             }}
-          />
-          <div>
+          >
             <div
               style={{
-                fontSize: isVertical ? 22 : 18,
-                fontWeight: 800,
-                color: "#f8fafc",
+                width: 4,
+                height: 26,
+                borderRadius: 999,
+                backgroundColor: accent,
+                boxShadow: `0 0 10px ${accent}`,
               }}
-            >
-              {props.lowerThirdTitle}
-            </div>
-            <div
-              style={{
-                fontSize: isVertical ? 15 : 13,
-                fontWeight: 600,
-                color: "#cbd5e1",
-              }}
-            >
-              {visuals.characterRole} · {visuals.environment.replace(/_/g, " ")}
+            />
+            <div>
+              <div
+                style={{
+                  fontSize: isVertical ? 19 : 15,
+                  fontWeight: 800,
+                  color: "#f8fafc",
+                }}
+              >
+                {props.lowerThirdTitle}
+              </div>
+              <div
+                style={{
+                  fontSize: isVertical ? 13 : 11,
+                  fontWeight: 600,
+                  color: "#cbd5e1",
+                }}
+              >
+                {activeWord?.speakerName ? `${activeWord.speakerName} · ` : ""}
+                {visuals.environment.replace(/_/g, " ")}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* High-Energy 3-Word Kinetic Instagram & Styled Captions */}
       {props.captionsEnabled ? (

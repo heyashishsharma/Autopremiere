@@ -26,7 +26,79 @@ import {
   publishJobToPlatforms,
 } from "../engines/publisher";
 import { resolveEffectiveStyleProfile } from "../engines/style-presets";
-import type { PublishMode, SocialPlatform, TimelineOverrides } from "../types";
+import type {
+  CutSegment,
+  EditDecisionList,
+  PublishMode,
+  SocialPlatform,
+  TimelineOverrides,
+  VideoScript,
+} from "../types";
+
+function remapTimeThroughEdl(
+  rawTimeSec: number,
+  keepSegments: CutSegment[],
+  editedDurationSec: number
+): number {
+  if (!keepSegments || keepSegments.length === 0) return rawTimeSec;
+  let keepCursor = 0;
+  let totalKept = 0;
+  let foundOffset: number | null = null;
+
+  for (const seg of keepSegments) {
+    const dur = Math.max(0.01, seg.endSec - seg.startSec);
+    if (foundOffset === null && rawTimeSec <= seg.endSec + 0.05) {
+      const clamped = Math.max(seg.startSec, Math.min(seg.endSec, rawTimeSec));
+      foundOffset = keepCursor + (clamped - seg.startSec);
+    }
+    keepCursor += dur;
+    totalKept += dur;
+  }
+
+  const mapped = foundOffset !== null ? foundOffset : totalKept;
+  const tempoScale =
+    totalKept > 0.2 && editedDurationSec > 0.2
+      ? Math.min(1.5, Math.max(0.5, totalKept / editedDurationSec))
+      : 1;
+  return Number(Math.min(editedDurationSec, mapped / tempoScale).toFixed(2));
+}
+
+function syncScriptTimingsToEdl(script: VideoScript, edl: EditDecisionList): void {
+  const keepSegs = edl.keepSegments ?? [];
+  const editedDur = Math.max(2, edl.editedDurationSec);
+  if (keepSegs.length === 0) return;
+
+  for (let i = 0; i < script.scenes.length; i++) {
+    const scene = script.scenes[i];
+    const origStart = scene.startSec;
+    const origEnd = origStart + scene.durationSec;
+
+    const newStart = i === 0 ? 0 : remapTimeThroughEdl(origStart, keepSegs, editedDur);
+    const newEnd =
+      i === script.scenes.length - 1
+        ? editedDur
+        : Math.max(newStart + 0.8, remapTimeThroughEdl(origEnd, keepSegs, editedDur));
+
+    scene.startSec = Number(newStart.toFixed(2));
+    scene.durationSec = Number(Math.max(0.8, newEnd - newStart).toFixed(2));
+
+    if (scene.dialogue && scene.dialogue.length > 0) {
+      for (const line of scene.dialogue) {
+        if (typeof line.startSec === "number" && typeof line.endSec === "number") {
+          const lStart = remapTimeThroughEdl(line.startSec, keepSegs, editedDur);
+          const lEnd = Math.max(
+            lStart + 0.4,
+            remapTimeThroughEdl(line.endSec, keepSegs, editedDur)
+          );
+          line.startSec = lStart;
+          line.endSec = lEnd;
+          line.durationSec = Number((lEnd - lStart).toFixed(2));
+        }
+      }
+    }
+  }
+  script.totalDurationSec = Number(editedDur.toFixed(2));
+}
 
 declare global {
   var __autopremiereWorkerStarted: boolean | undefined;
@@ -87,43 +159,8 @@ export async function processVideoJob(jobId: string): Promise<void> {
       jobId,
       "GENERATING",
       "engine",
-      "Resolving B-roll media assets & synthesizing voiceover..."
+      "Synthesizing character-by-character multi-voice dialogue audio..."
     );
-
-    const mediaRes = await resolveSceneBrollAssets({
-      script,
-      format: job.format,
-      mediaDir: ws.mediaDir,
-      animationStyle: resolvedStyle.styleKind,
-      styleProfile: resolvedStyle,
-    });
-    for (const w of mediaRes.warnings) {
-      appendJobLog(jobId, "GENERATING", "warn", w);
-    }
-    if (mediaRes.resolvedSources.length > 0) {
-      appendJobLog(
-        jobId,
-        "GENERATING",
-        "info",
-        `Internet visuals resolved: ${mediaRes.resolvedSources.join(" | ")}`
-      );
-    }
-    if (mediaRes.fetchedCount > 0) {
-      updateJob(jobId, { script });
-      appendJobLog(
-        jobId,
-        "GENERATING",
-        "info",
-        `Resolved ${mediaRes.fetchedCount}/${script.scenes.length} scene media asset(s) from internet.`
-      );
-    } else {
-      appendJobLog(
-        jobId,
-        "GENERATING",
-        "warn",
-        "Internet visual fetch returned 0 assets (offline or blocked); falling back to stylized vector scenes."
-      );
-    }
 
     const tts = await synthesizeVoiceoverAndMusic({
       script,
@@ -139,19 +176,18 @@ export async function processVideoJob(jobId: string): Promise<void> {
       jobId,
       "GENERATING",
       "info",
-      `Voiceover (${tts.provider}) synthesized: ${tts.durationSec.toFixed(2)}s, ${tts.captions.length} word timings`
+      `Voiceover (${tts.provider}${tts.voiceSummary ? ` [${tts.voiceSummary}]` : ""}) synthesized: ${tts.durationSec.toFixed(2)}s, ${tts.captions.length} word timings`
     );
 
-    const initialOutputs = {
+    const preEditOutputs = {
       ...job.outputs,
       voiceoverPath: toStorageRelative(tts.voiceoverPath),
       bgmPath: tts.bgmPath ? toStorageRelative(tts.bgmPath) : undefined,
-      brollAssets: mediaRes.mediaPaths,
     };
-    updateJob(jobId, { outputs: initialOutputs, progress: 38 });
+    updateJob(jobId, { script, outputs: preEditOutputs, progress: 34 });
 
-    // STAGE 2: EDITING (video-use + FFmpeg)
-    updateJob(jobId, { stage: "EDITING", progress: 44 });
+    // STAGE 2A: EDITING AUDIO & SYNCING SCRIPT TIMINGS FIRST SO VISUALS MATCH 100%
+    updateJob(jobId, { stage: "EDITING", progress: 40 });
     appendJobLog(
       jobId,
       "EDITING",
@@ -165,7 +201,6 @@ export async function processVideoJob(jobId: string): Promise<void> {
       bgmPath: tts.bgmPath,
       captions: tts.captions,
       editDir: ws.editDir,
-      colorGrade: job.colorGrade,
       musicVolume: job.overrides.musicVolume ?? 0.25,
       duckingRatio: job.overrides.duckingRatio ?? 0.75,
       captionStyle: job.overrides.captionStyle ?? "bold_pop",
@@ -175,12 +210,54 @@ export async function processVideoJob(jobId: string): Promise<void> {
       height: isWide ? 1080 : 1920,
     });
 
+    syncScriptTimingsToEdl(script, editResult.edl);
     appendJobLog(
       jobId,
       "EDITING",
       "info",
-      `video-use cut ${editResult.edl.removedSilenceSec.toFixed(2)}s dead space & ${editResult.edl.removedFillerCount} filler(s); loudness normalized to ${editResult.edl.loudnessLufs} LUFS`
+      `video-use cut ${editResult.edl.removedSilenceSec.toFixed(2)}s dead space & ${editResult.edl.removedFillerCount} filler(s); locked scene & character timings to ${editResult.edl.editedDurationSec}s (-14 LUFS)`
     );
+
+    // STAGE 2B: GENERATE & ANIMATE STYLE-MATCHED SCENE BACKGROUNDS SIZED TO SYNCED BEATS
+    appendJobLog(
+      jobId,
+      "EDITING",
+      "engine",
+      `Generating & animating ${resolvedStyle.name} scene backdrops for ${script.scenes.length} synced beats...`
+    );
+
+    const mediaRes = await resolveSceneBrollAssets({
+      script,
+      format: job.format,
+      mediaDir: ws.mediaDir,
+      animationStyle: resolvedStyle.styleKind,
+      styleProfile: resolvedStyle,
+    });
+    for (const w of mediaRes.warnings) {
+      appendJobLog(jobId, "EDITING", "warn", w);
+    }
+    if (mediaRes.resolvedSources.length > 0) {
+      appendJobLog(
+        jobId,
+        "EDITING",
+        "info",
+        `Scene backdrops resolved: ${mediaRes.resolvedSources.join(" | ")}`
+      );
+    }
+    if (mediaRes.fetchedCount === 0) {
+      appendJobLog(
+        jobId,
+        "EDITING",
+        "warn",
+        "Internet visual fetch returned 0 assets (offline or blocked); falling back to styled procedural stage scenes."
+      );
+    }
+
+    const initialOutputs = {
+      ...preEditOutputs,
+      brollAssets: mediaRes.mediaPaths,
+    };
+    updateJob(jobId, { script, outputs: initialOutputs, progress: 52 });
 
     const hf = await generateHyperframesComposition({
       script,
@@ -232,7 +309,6 @@ export async function processVideoJob(jobId: string): Promise<void> {
       edl: editResult.edl,
       overrides: job.overrides,
       quality: job.overrides.quality || job.quality,
-      colorGrade: job.overrides.colorGrade || job.colorGrade,
       animationStyle: job.overrides.animationStyle || job.animationStyle,
       styleProfile: job.overrides.styleProfile ?? resolvedStyle,
       mixedAudioPath: editResult.mixedAudioPath,
@@ -380,7 +456,6 @@ export async function reRenderWithOverrides(
       bgmPath,
       captions: captionsInput,
       editDir: ws.editDir,
-      colorGrade: mergedOverrides.colorGrade ?? job.colorGrade,
       musicVolume: mergedOverrides.musicVolume ?? 0.25,
       duckingRatio: mergedOverrides.duckingRatio ?? 0.75,
       captionStyle: mergedOverrides.captionStyle ?? "bold_pop",
@@ -414,7 +489,6 @@ export async function reRenderWithOverrides(
       edl: editResult.edl,
       overrides: mergedOverrides,
       quality: mergedOverrides.quality ?? job.quality,
-      colorGrade: mergedOverrides.colorGrade ?? job.colorGrade,
       animationStyle: mergedOverrides.animationStyle ?? job.animationStyle,
       styleProfile: mergedOverrides.styleProfile ?? job.styleProfile,
       mixedAudioPath: editResult.mixedAudioPath,
@@ -433,7 +507,6 @@ export async function reRenderWithOverrides(
       progress: 96,
       edl: editResult.edl,
       musicMood: nextMood,
-      colorGrade: mergedOverrides.colorGrade ?? job.colorGrade,
       outputs: {
         ...job.outputs,
         slideshowHtmlPath: toStorageRelative(deck.wrapperHtmlPath),
@@ -483,7 +556,6 @@ export async function triggerAutoPilotCycle(): Promise<string> {
     targetPlatforms: state.defaultPlatforms,
     quality: "standard",
     musicMood: state.defaultMusicMood,
-    colorGrade: state.defaultColorGrade,
   });
 
   const now = new Date();

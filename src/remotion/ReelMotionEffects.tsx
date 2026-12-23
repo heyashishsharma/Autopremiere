@@ -636,6 +636,10 @@ export const KineticCaptionsOverlay: React.FC<{
   const active = getCaptionPhrase(captions, timeSec);
   if (!active) return null;
 
+  const activeWord = active.words[active.activeIndex] ?? active.words[0];
+  const speakerName = activeWord?.speakerName;
+  const speakerColor = activeWord?.speakerColor || accentColor;
+
   // Paper-Cut Moral Story caption strip: iconic white/ivory torn paper banner with dark bold + red active keyword
   if (captionStyle === "torn_paper") {
     return (
@@ -646,10 +650,40 @@ export const KineticCaptionsOverlay: React.FC<{
           left: isVertical ? 48 : 80,
           right: isVertical ? 48 : 80,
           display: "flex",
-          justifyContent: "center",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 10,
           zIndex: 28,
         }}
       >
+        {speakerName && (
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "5px 14px",
+              borderRadius: 6,
+              backgroundColor: speakerColor,
+              color: "#ffffff",
+              fontSize: isVertical ? 20 : 16,
+              fontWeight: 900,
+              letterSpacing: "0.08em",
+              textTransform: "uppercase",
+              boxShadow: "0 6px 14px rgba(0,0,0,0.45)",
+            }}
+          >
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 999,
+                backgroundColor: "#ffffff",
+              }}
+            />
+            {speakerName}
+          </div>
+        )}
         <div
           style={{
             display: "inline-flex",
@@ -708,14 +742,53 @@ export const KineticCaptionsOverlay: React.FC<{
         left: isVertical ? 48 : 72,
         right: isVertical ? 48 : 72,
         display: "flex",
+        flexDirection: "column",
         justifyContent: "center",
         alignItems: "center",
-        gap: isVertical ? 14 : 12,
-        flexWrap: "wrap",
+        gap: 10,
         zIndex: 28,
       }}
     >
-      {active.words.map((w, idx) => {
+      {speakerName && (
+        <div
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "5px 14px",
+            borderRadius: 999,
+            backgroundColor: "rgba(9, 13, 26, 0.86)",
+            border: `2px solid ${speakerColor}`,
+            color: "#ffffff",
+            fontSize: isVertical ? 20 : 16,
+            fontWeight: 900,
+            letterSpacing: "0.08em",
+            textTransform: "uppercase",
+            boxShadow: `0 6px 16px ${speakerColor}44`,
+          }}
+        >
+          <span
+            style={{
+              width: 9,
+              height: 9,
+              borderRadius: 999,
+              backgroundColor: speakerColor,
+              boxShadow: `0 0 8px ${speakerColor}`,
+            }}
+          />
+          {speakerName}
+        </div>
+      )}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          gap: isVertical ? 14 : 12,
+          flexWrap: "wrap",
+        }}
+      >
+        {active.words.map((w, idx) => {
         const isCurrent = idx === active.activeIndex;
         const isPast = idx < active.activeIndex;
         const elapsedFrames = Math.max(0, Math.round((timeSec - w.startSec) * fps));
@@ -807,6 +880,7 @@ export const KineticCaptionsOverlay: React.FC<{
           </span>
         );
       })}
+      </div>
     </div>
   );
 };

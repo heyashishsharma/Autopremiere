@@ -3,9 +3,11 @@ import type {
   CameraMotion,
   CharacterAction,
   CharacterExpression,
+  DialogueLine,
   LightingMood,
   SceneProp,
   StoryboardScene,
+  StoryCharacterDef,
   StoryEnvironment,
   StorySceneVisuals,
   StyleProfile,
@@ -507,6 +509,59 @@ function sceneCountForDuration(targetDurationSec: number): number {
   return 6;
 }
 
+function defaultCharactersForLanguage(language: VideoLanguage): StoryCharacterDef[] {
+  if (language === "hi") {
+    return [
+      {
+        id: "char_1",
+        name: "मीरा",
+        role: "जिज्ञासु खोजी",
+        voiceGender: "female",
+        voiceStyle: "bright",
+        jacketColor: "#e11d48",
+        hairColor: "#18181b",
+        skinTone: "#d99b66",
+        glasses: false,
+      },
+      {
+        id: "char_2",
+        name: "आरव",
+        role: "समझदार मार्गदर्शक",
+        voiceGender: "male",
+        voiceStyle: "warm",
+        jacketColor: "#0284c7",
+        hairColor: "#0f172a",
+        skinTone: "#c68642",
+        glasses: true,
+      },
+    ];
+  }
+  return [
+    {
+      id: "char_1",
+      name: "Maya",
+      role: "Curious Explorer",
+      voiceGender: "female",
+      voiceStyle: "bright",
+      jacketColor: "#0284c7",
+      hairColor: "#1e1b4b",
+      skinTone: "#e8b490",
+      glasses: false,
+    },
+    {
+      id: "char_2",
+      name: "Leo",
+      role: "Sharp Partner",
+      voiceGender: "male",
+      voiceStyle: "warm",
+      jacketColor: "#d97706",
+      hairColor: "#292524",
+      skinTone: "#c68642",
+      glasses: true,
+    },
+  ];
+}
+
 function buildDeterministicScript(
   topic: string,
   targetDurationSec: number,
@@ -522,87 +577,145 @@ function buildDeterministicScript(
   const count = sceneCountForDuration(targetDurationSec);
   const perSceneDur = Number((targetDurationSec / count).toFixed(2));
   const visualArc = inferStoryArcVisuals(cleanTopic, count);
+  const characters = defaultCharactersForLanguage(language);
+  const c1 = characters[0];
+  const c2 = characters[1];
 
-  const templates =
+  const templates: Array<{
+    title: string;
+    keyPointLabel: string;
+    keyPointValue: string;
+    turns: Array<{ speaker: StoryCharacterDef; text: string; emotion: CharacterExpression; action: CharacterAction; reaction: DialogueLine["reactionToOther"] }>;
+  }> =
     language === "hi"
       ? [
           {
-            title: "शुरुआती पल",
+            title: "शुरुआती खोज",
             keyPointLabel: "शुरुआत",
             keyPointValue: "01",
-            narration: `ज़रा सोचिए, जब बात आती है ${cleanTopic} की, तो हर शुरुआत एक शांत लेकिन बड़े बदलाव से होती है।`,
+            turns: [
+              {
+                speaker: c1,
+                text: `आरव, क्या तुमने ${cleanTopic} के बारे में सुना है?`,
+                emotion: "curious",
+                action: "looking_up",
+                reaction: "surprised",
+              },
+              {
+                speaker: c2,
+                text: `हाँ मीरा, यहीं से हमारी असली कहानी शुरू होती है।`,
+                emotion: "determined",
+                action: "holding_prop",
+                reaction: "nod",
+              },
+            ],
           },
           {
-            title: "असली चुनौती",
-            keyPointLabel: "चुनौती",
+            title: "असली रहस्य",
+            keyPointLabel: "रफ़्तार",
             keyPointValue: "70%",
-            narration: `अक्सर हम यहीं रुक जाते हैं, क्योंकि पुराने तरीके आज की तेज़ रफ़्तार और मुश्किलों का सामना नहीं कर पाते।`,
+            turns: [
+              {
+                speaker: c1,
+                text: `देखो! पुराना रास्ता अब काम नहीं कर रहा, हमें तेज़ सोचना होगा।`,
+                emotion: "focused",
+                action: "thinking",
+                reaction: "think",
+              },
+              {
+                speaker: c2,
+                text: `बिल्कुल, ध्यान से देखो हर संकेत यहीं इशारा कर रहा है।`,
+                emotion: "amazed",
+                action: "walking",
+                reaction: "nod",
+              },
+            ],
           },
           {
-            title: "नया मोड़",
+            title: "बड़ा मोड़",
             keyPointLabel: "बदलाव",
             keyPointValue: "3X",
-            narration: `लेकिन सही समझ और स्मार्ट टूल्स के साथ, वही मुश्किल रास्ता एक आसान और रोमांचक सफर में बदल जाता है।`,
-          },
-          {
-            title: "गहरा असर",
-            keyPointLabel: "रफ़्तार",
-            keyPointValue: "+85%",
-            narration: `हर छोटे कदम के साथ भरोसा बढ़ता है, और जो काम पहले असंभव लगता था वह अब आंखों के सामने पूरा होने लगता है।`,
-          },
-          {
-            title: "सफलता की दिशा",
-            keyPointLabel: "नतीजा",
-            keyPointValue: "100%",
-            narration: `जब तकनीक और इंसान की सोच एक साथ चलते हैं, तो हर मंज़िल पहले से कहीं ज़्यादा करीब आ जाती है।`,
-          },
-          {
-            title: "नई शुरुआत",
-            keyPointLabel: "अगला कदम",
-            keyPointValue: "NOW",
-            narration: `तो आज ही इस बदलाव को अपनाइए और अपनी कहानी को एक नया मुकाम दीजिए।`,
+            turns: [
+              {
+                speaker: c1,
+                text: `मिल गया! एक स्मार्ट बदलाव पूरा खेल पलट सकता है।`,
+                emotion: "amazed",
+                action: "celebrating",
+                reaction: "cheer",
+              },
+              {
+                speaker: c2,
+                text: `कमाल कर दिया! अब सारा नज़ारा बिल्कुल साफ दिख रहा है।`,
+                emotion: "relieved",
+                action: "holding_prop",
+                reaction: "cheer",
+              },
+            ],
           },
         ]
       : [
           {
-            title: "The Opening Moment",
-            keyPointLabel: "PHASE",
+            title: "The Spark",
+            keyPointLabel: "ACT 01",
             keyPointValue: "01",
-            narration: `Imagine stepping right into ${cleanTopic}. Everything begins in one quiet moment before momentum takes over.`,
+            turns: [
+              {
+                speaker: c1,
+                text: `Leo, look closer at ${cleanTopic} — something extraordinary is happening right here.`,
+                emotion: "curious",
+                action: "looking_up",
+                reaction: "surprised",
+              },
+              {
+                speaker: c2,
+                text: `Wait Maya, look at that glow! That changes everything we thought we knew.`,
+                emotion: "amazed",
+                action: "holding_prop",
+                reaction: "nod",
+              },
+            ],
           },
           {
-            title: "The Hidden Friction",
-            keyPointLabel: "BOTTLENECK",
+            title: "The Obstacle",
+            keyPointLabel: "TENSION",
             keyPointValue: "70%",
-            narration: `Most people stall right here, because ${
-              contextSummary
-                ? contextSummary.split(".")[0].trim()
-                : "old habits crack under pressure when stakes rise"
-            }.`,
-          },
-          {
-            title: "The Turning Point",
-            keyPointLabel: "MOMENTUM",
-            keyPointValue: "3X FASTER",
-            narration: `Then one smart shift changes the entire pace, turning chaotic obstacles into calm, deliberate progress.`,
-          },
-          {
-            title: "Building Momentum",
-            keyPointLabel: "CLARITY",
-            keyPointValue: "+85%",
-            narration: `With each step forward, clarity compounds and every detail locks together cleanly without wasted motion.`,
+            turns: [
+              {
+                speaker: c1,
+                text: `${contextSummary ? contextSummary.split(".")[0].trim() : "Every clue points deeper inside"}, but the timing window is closing fast.`,
+                emotion: "focused",
+                action: "walking",
+                reaction: "think",
+              },
+              {
+                speaker: c2,
+                text: `Then let's move together right now before we miss our shot.`,
+                emotion: "determined",
+                action: "running",
+                reaction: "nod",
+              },
+            ],
           },
           {
             title: "The Breakthrough",
-            keyPointLabel: "CONTROL",
+            keyPointLabel: "CLIMAX",
             keyPointValue: "100%",
-            narration: `What once felt exhausting now flows effortlessly, giving you back control over both time and craft.`,
-          },
-          {
-            title: "The Horizon",
-            keyPointLabel: "NEXT MOVE",
-            keyPointValue: "2026",
-            narration: `That is how ${shortTitle} turns from an intimidating challenge into an unforgettable journey.`,
+            turns: [
+              {
+                speaker: c1,
+                text: `It worked! Watch how every single piece snaps right into place.`,
+                emotion: "amazed",
+                action: "celebrating",
+                reaction: "cheer",
+              },
+              {
+                speaker: c2,
+                text: `Unreal! That is how ${shortTitle} turns from a mystery into magic.`,
+                emotion: "relieved",
+                action: "celebrating",
+                reaction: "cheer",
+              },
+            ],
           },
         ];
 
@@ -615,14 +728,6 @@ function buildDeterministicScript(
     .filter((w) => w.length > 2)
     .slice(0, 4)
     .join(" ");
-  const topicKeywordPool = [
-    baseKeywords || "storytelling sunrise",
-    `${baseKeywords || "city life"} challenge`,
-    `${baseKeywords || "creative work"} breakthrough`,
-    `${baseKeywords || "modern world"} progress`,
-    `${baseKeywords || "future vision"} success`,
-    `${baseKeywords || "horizon"} journey`,
-  ];
 
   let cursor = 0;
   const scenes: StoryboardScene[] = Array.from({ length: count }, (_, idx) => {
@@ -633,20 +738,42 @@ function buildDeterministicScript(
       idx === count - 1
         ? Number(Math.max(2.5, targetDurationSec - cursor).toFixed(2))
         : perSceneDur;
-    const kw = topicKeywordPool[idx % topicKeywordPool.length];
+    const turnDur = Number((dur / spec.turns.length).toFixed(2));
+    let turnCursor = cursor;
+    const dialogue: DialogueLine[] = spec.turns.map((t) => {
+      const startSec = Number(turnCursor.toFixed(2));
+      const endSec = Number((turnCursor + turnDur).toFixed(2));
+      turnCursor += turnDur;
+      return {
+        speakerId: t.speaker.id,
+        speakerName: t.speaker.name,
+        text: t.text,
+        emotion: t.emotion,
+        action: t.action,
+        reactionToOther: t.reaction,
+        startSec,
+        endSec,
+        durationSec: turnDur,
+      };
+    });
+
     const scene: StoryboardScene = {
       id: `scene-${idx + 1}`,
       index: idx,
       title: spec.title,
-      narration: spec.narration,
-      visualPrompt: `${spec.title} illustrating ${cleanTopic} (${visuals.environment.replace(/_/g, " ")}, ${visuals.characterAction}, ${visuals.lightingMood.replace(/_/g, " ")})`,
-      searchKeywords: kw,
+      narration: dialogue.map((d) => d.text).join(" "),
+      visualPrompt: `${visuals.environment.replace(/_/g, " ")} scenery backdrop for ${cleanTopic} (${spec.title}), ${visuals.lightingMood.replace(/_/g, " ")} lighting, scenic background stage with no people in foreground`,
+      searchKeywords: baseKeywords || visuals.environment.replace(/_/g, " "),
       keyPointLabel: spec.keyPointLabel,
       keyPointValue: spec.keyPointValue,
       accentColor: palette.accent,
       bgGradient: palette.gradient,
       startSec: Number(cursor.toFixed(2)),
       durationSec: dur,
+      speakerId: dialogue[0].speakerId,
+      speakerName: dialogue[0].speakerName,
+      charactersInScene: [c1.id, c2.id],
+      dialogue,
       visuals,
     };
     cursor += dur;
@@ -658,7 +785,7 @@ function buildDeterministicScript(
     language === "hi"
       ? `${cleanTopic.split(" ").slice(0, 5).join(" ")}`
       : cleanTopic.split(" ").slice(0, 5).join(" ").toUpperCase();
-  const hookSubtitle = language === "hi" ? "एक खास कहानी" : "A SHORT VISUAL STORY";
+  const hookSubtitle = language === "hi" ? "दो किरदारों की कहानी" : "TWO-CHARACTER STORY";
 
   return {
     script: {
@@ -670,6 +797,7 @@ function buildDeterministicScript(
         language === "hi" ? "हिंदी स्टोरी · Autopremiere" : "Story Mode · Autopremiere",
       narrationFullText: scenes.map((s) => s.narration).join(" "),
       totalDurationSec: Number(targetDurationSec.toFixed(2)),
+      characters,
       scenes,
     },
     metadata: {
@@ -694,29 +822,29 @@ function buildStoryPrompt(
   const perScene = Number((targetDurationSec / count).toFixed(1));
   const langRule =
     language === "hi"
-      ? `- LANGUAGE REQUIREMENT: Write ALL spoken "narration", "title", "hookTitle", "hookSubtitle", "lowerThirdTitle", "lowerThirdSubtitle", and "metadata" fields in natural, engaging HINDI using Devanagari script (हिंदी). Keep JSON keys, "visualPrompt", and "visuals" enum values in English.`
-      : `- LANGUAGE REQUIREMENT: Write in natural conversational English.`;
+      ? `- LANGUAGE REQUIREMENT: Write ALL spoken "dialogue[].text", "narration", "characters[].name", "characters[].role", "title", "hookTitle", "hookSubtitle", "lowerThirdTitle", "lowerThirdSubtitle", and "metadata" fields in natural conversational HINDI (Devanagari script हिंदी). Keep JSON keys, "visualPrompt", and "visuals" enum values in English.`
+      : `- LANGUAGE REQUIREMENT: Write in vivid conversational English dialogue.`;
   const styleRule = styleProfile
-    ? `- VISUAL ANIMATION STYLE: "${styleProfile.name}" — ${styleProfile.promptDirective}`
+    ? `- VISUAL ANIMATION STYLE: "${styleProfile.name}" (${styleProfile.styleKind}) — ${styleProfile.promptDirective}`
     : "";
 
-  return `You are an award-winning short-form visual storyteller and animation director.
-Write a vivid, emotionally engaging ${count}-scene storytelling script about: "${topic}".
+  return `You are an award-winning animated series director and scriptwriter.
+Create an engaging ${count}-scene animated character story about: "${topic}".
 ${contextSummary ? `Context: ${contextSummary}` : ""}
 ${styleRule}
 
-STRICT TIMING & LANGUAGE REQUIREMENTS:
-- Total video length MUST fit within ${targetDurationSec} seconds (NEVER more than 60 seconds).
-- Output exactly ${count} scenes, about ${perScene}s each, totaling ${targetDurationSec}s.
-- Total spoken narration across all scenes MUST be around ${targetWords} words so the voiceover finishes cleanly inside ${targetDurationSec} seconds.
+CAST & CHARACTER-BY-CHARACTER DIALOGUE RULES:
+- Define 2 recurring characters in "characters" ("char_1" with voiceGender "female", and "char_2" with voiceGender "male") with names, roles, distinct outfit colors, hair/skin hex colors.
+- Write interactive back-and-forth story dialogue! In every scene, "char_1" speaks and "char_2" replies (1–2 crisp lines per scene inside "dialogue"), moving the story plot forward dynamically so visuals and character emotions react as the story progresses.
+- Total spoken dialogue across ALL scenes MUST stay concise (~${targetWords} words total) so multi-voice audio finishes within ${targetDurationSec} seconds (strictly <= 60s).
 ${langRule}
-- Write natural spoken storytelling (NOT corporate bullet points or slides).
-- Assign each scene a distinct surrounding environment, weather/lighting, character action, expression, and physical prop from these exact enums:
+- IMPORTANT FOR BACKGROUND GENERATION: "visualPrompt" must describe ONLY the background setting/environment matching the scene AND animation style with NO people or characters in the foreground ("empty scenic backdrop stage, no characters, no people, no text, no frame") because our animated characters composite onto that backdrop and act out the dialogue!
+- Pick exact visual enums reacting to each scene:
   * environment: "airport_terminal" | "city_night" | "mountain_storm" | "ocean_horizon" | "cozy_workshop" | "tech_lab" | "desert_expedition" | "forest_trail"
   * lightingMood: "golden_hour" | "neon_night" | "stormy_blue" | "warm_indoor" | "cyber_glow"
   * weatherEffect: "rain" | "snow" | "embers" | "dust_motes" | "stars" | "sunbeams" | "none"
-  * characterAction: "walking" | "running" | "holding_prop" | "thinking" | "celebrating" | "looking_up"
-  * characterExpression: "curious" | "determined" | "amazed" | "relieved" | "focused"
+  * characterAction / dialogue[].action: "walking" | "running" | "holding_prop" | "thinking" | "celebrating" | "looking_up"
+  * characterExpression / dialogue[].emotion: "curious" | "determined" | "amazed" | "relieved" | "focused"
   * prop: "suitcase" | "smart_gadget" | "headphones" | "compass" | "lantern" | "backpack" | "laptop" | "hologram" | "camera" | "coffee_mug" | "none"
   * cameraMotion: "push_in" | "pan_left" | "pan_right" | "crane_up"
 
@@ -725,35 +853,77 @@ Return STRICT JSON matching:
   "hookTitle": "3-6 word hook title",
   "hookSubtitle": "2-4 word subtitle",
   "lowerThirdTitle": "short story title",
-  "lowerThirdSubtitle": "Story Mode",
+  "lowerThirdSubtitle": "Animated Dialogue Story",
+  "characters": [
+    {
+      "id": "char_1",
+      "name": "Maya",
+      "role": "Curious Explorer",
+      "voiceGender": "female",
+      "voiceStyle": "bright",
+      "jacketColor": "#0284c7",
+      "hairColor": "#1e1b4b",
+      "skinTone": "#e8b490",
+      "glasses": false
+    },
+    {
+      "id": "char_2",
+      "name": "Leo",
+      "role": "Clever Partner",
+      "voiceGender": "male",
+      "voiceStyle": "warm",
+      "jacketColor": "#d97706",
+      "hairColor": "#292524",
+      "skinTone": "#c68642",
+      "glasses": true
+    }
+  ],
   "scenes": [
     {
       "title": "Scene name",
-      "narration": "Vivid spoken storytelling sentences",
-      "visualPrompt": "Full-bleed visual description specific to this exact story scene (no picture frames, no borders, no text overlays)",
-      "searchKeywords": "2-4 vivid English keywords for searching real internet footage/images matching this scene (e.g. 'shepherd mountains flock', 'rainy night storm')",
-      "keyPointLabel": "1-2 word stat/beat label (e.g. MOMENTUM, SPEED, STEP 01)",
-      "keyPointValue": "Short punchy callout value (e.g. 3X FASTER, +80%, ZERO STRESS)",
+      "charactersInScene": ["char_1", "char_2"],
+      "dialogue": [
+        {
+          "speakerId": "char_1",
+          "speakerName": "Maya",
+          "text": "Wait, look what happens right when the clouds part!",
+          "emotion": "curious",
+          "action": "looking_up",
+          "reactionToOther": "surprised"
+        },
+        {
+          "speakerId": "char_2",
+          "speakerName": "Leo",
+          "text": "Whoa, hold on—let me scan that ridge right now!",
+          "emotion": "amazed",
+          "action": "holding_prop",
+          "reactionToOther": "nod"
+        }
+      ],
+      "visualPrompt": "Full-bleed empty scenic environment backdrop matching this exact story moment with zero people in foreground, no borders, no text",
+      "searchKeywords": "2-4 English backdrop keywords",
+      "keyPointLabel": "1-2 word beat label",
+      "keyPointValue": "short punchy value",
       "durationSec": ${perScene},
       "visuals": {
-        "environment": "airport_terminal",
-        "lightingMood": "golden_hour",
-        "weatherEffect": "sunbeams",
-        "characterRole": "Traveler",
-        "characterAction": "walking",
-        "characterExpression": "determined",
-        "prop": "suitcase",
+        "environment": "mountain_storm",
+        "lightingMood": "stormy_blue",
+        "weatherEffect": "snow",
+        "characterRole": "Maya",
+        "characterAction": "looking_up",
+        "characterExpression": "curious",
+        "prop": "lantern",
         "cameraMotion": "push_in",
         "jacketColor": "#0284c7",
-        "hairColor": "#1e293b",
-        "skinTone": "#f1c27d"
+        "hairColor": "#1e1b4b",
+        "skinTone": "#e8b490"
       }
     }
   ],
   "metadata": {
     "title": "Catchy video title under 75 chars",
-    "description": "2 concise narrative sentences + CTA",
-    "hashtags": ["#story", "#shorts", "#tag"]
+    "description": "2 concise story sentences + CTA",
+    "hashtags": ["#story", "#animation", "#shorts"]
   }
 }`;
 }
@@ -767,9 +937,19 @@ function hydrateParsedPayload(
     hookSubtitle?: string;
     lowerThirdTitle?: string;
     lowerThirdSubtitle?: string;
+    characters?: Array<Partial<StoryCharacterDef>>;
     scenes?: Array<{
       title?: string;
       narration?: string;
+      charactersInScene?: string[];
+      dialogue?: Array<{
+        speakerId?: string;
+        speakerName?: string;
+        text?: string;
+        emotion?: CharacterExpression;
+        action?: CharacterAction;
+        reactionToOther?: DialogueLine["reactionToOther"];
+      }>;
       visualPrompt?: string;
       searchKeywords?: string;
       keyPointLabel?: string;
@@ -787,6 +967,35 @@ function hydrateParsedPayload(
   if (!parsed.scenes || parsed.scenes.length === 0) return null;
   const limitedScenes = parsed.scenes.slice(0, 6);
   const fallbackArc = inferStoryArcVisuals(topic, limitedScenes.length);
+  const defaults = defaultCharactersForLanguage(language);
+
+  const rawChars = Array.isArray(parsed.characters) ? parsed.characters : [];
+  const characters: StoryCharacterDef[] = [0, 1].map((idx) => {
+    const raw = rawChars[idx];
+    const d = defaults[idx];
+    return {
+      id: idx === 0 ? "char_1" : "char_2",
+      name: (raw?.name || d.name).trim(),
+      role: (raw?.role || d.role).trim(),
+      voiceGender:
+        raw?.voiceGender === "female" ||
+        raw?.voiceGender === "male" ||
+        raw?.voiceGender === "neutral"
+          ? raw.voiceGender
+          : d.voiceGender,
+      voiceStyle:
+        raw?.voiceStyle === "warm" ||
+        raw?.voiceStyle === "energetic" ||
+        raw?.voiceStyle === "deep" ||
+        raw?.voiceStyle === "bright"
+          ? raw.voiceStyle
+          : d.voiceStyle,
+      jacketColor: raw?.jacketColor || d.jacketColor,
+      hairColor: raw?.hairColor || d.hairColor,
+      skinTone: raw?.skinTone || d.skinTone,
+      glasses: typeof raw?.glasses === "boolean" ? raw.glasses : d.glasses,
+    };
+  });
 
   const rawTotal =
     limitedScenes.reduce((acc, s) => acc + Math.max(2, Number(s.durationSec) || 5), 0) ||
@@ -801,19 +1010,92 @@ function hydrateParsedPayload(
         : Number(Math.max(2.0, (Number(s.durationSec) || 5) * scale).toFixed(2));
     const visuals = sanitizeVisuals(s.visuals, fallbackArc[idx]);
     const palette = ENV_PALETTES[visuals.environment];
+
+    const rawDialogue = (Array.isArray(s.dialogue) ? s.dialogue : []).filter(
+      (d) => d && typeof d.text === "string" && d.text.trim().length > 0
+    );
+
+    let dialogue: DialogueLine[];
+    if (rawDialogue.length > 0) {
+      const totalChars =
+        rawDialogue.reduce((acc, d) => acc + Math.max(8, (d.text || "").length), 0) || 1;
+      let tc = cursor;
+      dialogue = rawDialogue.map((d, dIdx) => {
+        const mappedChar =
+          characters.find(
+            (c) =>
+              c.id === d.speakerId ||
+              c.name.toLowerCase() === (d.speakerName || "").toLowerCase()
+          ) ?? characters[(idx + dIdx) % characters.length];
+        const lDur =
+          dIdx === rawDialogue.length - 1
+            ? Math.max(0.8, Number((cursor + dur - tc).toFixed(2)))
+            : Math.max(
+                0.8,
+                Number(((dur * Math.max(8, (d.text || "").length)) / totalChars).toFixed(2))
+              );
+        const startSec = Number(tc.toFixed(2));
+        const endSec = Number((tc + lDur).toFixed(2));
+        tc += lDur;
+        return {
+          speakerId: mappedChar.id,
+          speakerName: mappedChar.name,
+          text: (d.text || "").trim(),
+          emotion: VALID_EXPRESSIONS.includes(d.emotion as CharacterExpression)
+            ? (d.emotion as CharacterExpression)
+            : visuals.characterExpression,
+          action: VALID_ACTIONS.includes(d.action as CharacterAction)
+            ? (d.action as CharacterAction)
+            : visuals.characterAction,
+          reactionToOther: d.reactionToOther || (dIdx % 2 === 0 ? "surprised" : "nod"),
+          startSec,
+          endSec,
+          durationSec: lDur,
+        };
+      });
+    } else {
+      const speaker = characters[idx % characters.length];
+      dialogue = [
+        {
+          speakerId: speaker.id,
+          speakerName: speaker.name,
+          text: (s.narration || topic).trim(),
+          emotion: visuals.characterExpression,
+          action: visuals.characterAction,
+          reactionToOther: "nod",
+          startSec: Number(cursor.toFixed(2)),
+          endSec: Number((cursor + dur).toFixed(2)),
+          durationSec: dur,
+        },
+      ];
+    }
+
+    const charsInScene = Array.from(
+      new Set([
+        ...(Array.isArray(s.charactersInScene) ? s.charactersInScene : []),
+        ...dialogue.map((d) => d.speakerId),
+      ])
+    ).filter((id) => characters.some((c) => c.id === id));
+
     const scene: StoryboardScene = {
       id: `scene-${idx + 1}`,
       index: idx,
       title: s.title || `Scene ${idx + 1}`,
-      narration: s.narration || topic,
+      narration: dialogue.map((d) => d.text).join(" "),
       visualPrompt: s.visualPrompt || topic,
       searchKeywords: s.searchKeywords,
-      keyPointLabel: s.keyPointLabel || (language === "hi" ? `चरण 0${idx + 1}` : `BEAT 0${idx + 1}`),
-      keyPointValue: s.keyPointValue || `${Math.round(((idx + 1) / limitedScenes.length) * 100)}%`,
+      keyPointLabel:
+        s.keyPointLabel || (language === "hi" ? `चरण 0${idx + 1}` : `BEAT 0${idx + 1}`),
+      keyPointValue:
+        s.keyPointValue || `${Math.round(((idx + 1) / limitedScenes.length) * 100)}%`,
       accentColor: palette.accent,
       bgGradient: palette.gradient,
       startSec: Number(cursor.toFixed(2)),
       durationSec: dur,
+      speakerId: dialogue[0].speakerId,
+      speakerName: dialogue[0].speakerName,
+      charactersInScene: charsInScene.length > 0 ? charsInScene : [characters[0].id, characters[1].id],
+      dialogue,
       visuals,
     };
     cursor += dur;
@@ -830,13 +1112,14 @@ function hydrateParsedPayload(
       topic,
       hookTitle: parsed.hookTitle || topic.slice(0, 32),
       hookSubtitle:
-        parsed.hookSubtitle || (language === "hi" ? "विज़ुअल स्टोरी" : "VISUAL STORY"),
+        parsed.hookSubtitle || (language === "hi" ? "दो किरदारों की कहानी" : "CHARACTER DIALOGUE"),
       lowerThirdTitle: parsed.lowerThirdTitle || topic.slice(0, 42),
       lowerThirdSubtitle:
         parsed.lowerThirdSubtitle ||
         (language === "hi" ? "हिंदी स्टोरी · Autopremiere" : "Autopremiere Story"),
       narrationFullText: scenes.map((s) => s.narration).join(" "),
       totalDurationSec: Number(targetDurationSec.toFixed(2)),
+      characters,
       scenes,
     },
     metadata: {

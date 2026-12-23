@@ -54,6 +54,7 @@ export function LiveRemotionPreview({
         overrides.lowerThirdSubtitle ||
         script?.lowerThirdSubtitle ||
         "Autopremiere Brief",
+      characters: script?.characters,
       scenes: (script?.scenes ?? []).map((s) => ({
         ...s,
         brollUrl: s.brollUrl
@@ -65,7 +66,6 @@ export function LiveRemotionPreview({
       captions,
       captionsEnabled: overrides.captionsEnabled !== false,
       captionStyle,
-      colorGrade: overrides.colorGrade ?? job.colorGrade,
       animationStyle: effectiveStyle.styleKind,
       styleProfile: effectiveStyle,
       audioSrc: job.outputs.mixedAudioPath

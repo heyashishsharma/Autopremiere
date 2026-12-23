@@ -98,13 +98,6 @@ export interface StyleProfile {
   promptDirective: string;
   videos?: ReferenceVideoBreakdown[];
 }
-export type ColorGradePreset =
-  | "cinematic_warm"
-  | "neutral_punch"
-  | "cyber_neon"
-  | "noir_contrast"
-  | "none";
-
 export type MusicMood = "energetic" | "ambient" | "lofi" | "none";
 export type SocialPlatform = "youtube" | "tiktok" | "instagram";
 export type PublishMode = "dry_run" | "browser_use" | "api";
@@ -113,6 +106,9 @@ export interface CaptionWord {
   word: string;
   startSec: number;
   endSec: number;
+  speakerId?: string;
+  speakerName?: string;
+  speakerColor?: string;
   isFiller?: boolean;
   confidence?: number;
 }
@@ -188,6 +184,30 @@ export interface StorySceneVisuals {
   sceneImagePath?: string;
 }
 
+export interface StoryCharacterDef {
+  id: string;
+  name: string;
+  role: string;
+  voiceGender: "female" | "male" | "neutral";
+  voiceStyle: "warm" | "energetic" | "deep" | "bright";
+  jacketColor: string;
+  hairColor: string;
+  skinTone: string;
+  glasses?: boolean;
+}
+
+export interface DialogueLine {
+  speakerId: string;
+  speakerName: string;
+  text: string;
+  emotion: CharacterExpression;
+  action: CharacterAction;
+  reactionToOther?: "nod" | "surprised" | "think" | "cheer" | "listen";
+  startSec?: number;
+  endSec?: number;
+  durationSec?: number;
+}
+
 export interface StoryboardScene {
   id: string;
   index: number;
@@ -202,6 +222,10 @@ export interface StoryboardScene {
   startSec: number;
   durationSec: number;
   brollUrl?: string;
+  speakerId?: string;
+  speakerName?: string;
+  charactersInScene?: string[];
+  dialogue?: DialogueLine[];
   visuals?: StorySceneVisuals;
 }
 
@@ -213,6 +237,7 @@ export interface VideoScript {
   lowerThirdSubtitle: string;
   narrationFullText: string;
   totalDurationSec: number;
+  characters?: StoryCharacterDef[];
   scenes: StoryboardScene[];
 }
 
@@ -230,7 +255,6 @@ export interface EditDecisionList {
   removedFillerCount: number;
   fillerWordsFound: string[];
   audioDuckingApplied: boolean;
-  colorGrade: ColorGradePreset;
   loudnessLufs: number;
   keepSegments: CutSegment[];
   removedSegments: CutSegment[];
@@ -245,7 +269,6 @@ export interface TimelineOverrides {
   musicMood?: MusicMood;
   musicVolume?: number;
   duckingRatio?: number;
-  colorGrade?: ColorGradePreset;
   captionStyle?: "bold_pop" | "neon_pill" | "minimal_clean" | "torn_paper" | "comic_outline";
   captionsEnabled?: boolean;
   customCaptions?: CaptionWord[];
@@ -308,7 +331,6 @@ export interface VideoJob {
   targetPlatforms: SocialPlatform[];
   quality: QualityPreset;
   musicMood: MusicMood;
-  colorGrade: ColorGradePreset;
   script: VideoScript | null;
   edl: EditDecisionList | null;
   overrides: TimelineOverrides;
@@ -368,7 +390,6 @@ export interface AutoPilotState {
   defaultFormat: AspectFormat;
   defaultLanguage: VideoLanguage;
   defaultDurationSec: number;
-  defaultColorGrade: ColorGradePreset;
   defaultMusicMood: MusicMood;
   totalRuns: number;
   processedTopics: string[];

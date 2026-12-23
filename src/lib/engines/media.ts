@@ -92,19 +92,19 @@ function getStyleArtPrefix(
 ): string {
   switch (styleKind) {
     case "paper_cutout":
-      return "Layered handcrafted construction paper cutout illustration, textured kraft paper hills and characters, continuous borderless scene edge to edge";
+      return "Layered handcrafted construction paper cutout diorama scenery background, textured kraft paper layers, cardboard depth shadows, empty foreground stage";
     case "3d_clay":
-      return "Hand-sculpted 3D claymation stop-motion scene, matte sculpted clay textures, warm rim lighting, continuous borderless background";
+      return "Hand-sculpted 3D claymation stop-motion miniature diorama set, matte clay textures, warm rim lighting, empty foreground stage";
     case "cartoon_90s":
-      return "1990s hand-drawn cel anime illustration, crisp dark ink outlines, vibrant warm nostalgic palette, borderless full scene";
+      return "1990s hand-drawn cel anime background painting, bold clean ink lines, nostalgic warm sunset palette, open foreground stage";
     case "comic_3d":
-      return "Vibrant 3D comic book illustration, subtle halftone dot texture, crisp ink contours, dynamic framing";
+      return "Vibrant 3D comic book environment backdrop, crisp dark ink lines, subtle halftone texture, empty foreground stage";
     case "rubber_hose":
-      return "Vintage 1930s sepia rubber-hose ink animation scene, warm aged parchment tone, continuous background";
+      return "Vintage 1930s sepia cartoon painted background stage, warm aged parchment tone, empty center stage";
     default:
       return (
         styleProfile?.promptDirective ||
-        "Cinematic photorealistic vertical storytelling scene, dramatic lighting, full-bleed shot"
+        "Cinematic storytelling environment scenery backdrop, dramatic lighting, open center stage"
       );
   }
 }
@@ -854,7 +854,7 @@ export async function resolveSceneBrollAssets(params: {
       : "";
     const fullArtPrompt = `${stylePrefix}. ${scene.visualPrompt}${
       moodCue ? `, ${moodCue}` : ""
-    }. Continuous borderless edge-to-edge composition filling 100% of frame, no borders, no picture frame, no watermark, no text.`;
+    }. Background environment only, NO people or characters in foreground, borderless edge-to-edge full frame, no text, no watermarks.`;
 
     // Priority 0: Authenticated Pollinations AI visual/video generation for ALL modes when POLLINATIONS_API_KEY is set
     if (pollinationsKey && !pollinationsBlocked) {

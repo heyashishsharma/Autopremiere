@@ -58,7 +58,6 @@ export async function POST(req: Request) {
       Math.max(10, Math.round(body.defaultDurationSec))
     );
   }
-  if (body.defaultColorGrade) patch.defaultColorGrade = body.defaultColorGrade;
   if (body.defaultMusicMood) patch.defaultMusicMood = body.defaultMusicMood;
 
   const updated = updateAutoPilotState(patch);

@@ -43,7 +43,6 @@ import type {
   AspectFormat,
   AutoPilotState,
   CaptionStyleVariant,
-  ColorGradePreset,
   EngineDiagnostic,
   EnvConfigEntry,
   JobLogEntry,
@@ -109,8 +108,6 @@ export function AutopremiereDashboard() {
     null
   );
   const [musicMoodInput, setMusicMoodInput] = useState<MusicMood>("energetic");
-  const [colorGradeInput, setColorGradeInput] =
-    useState<ColorGradePreset>("cinematic_warm");
   const [qualityInput, setQualityInput] = useState<QualityPreset>("standard");
   const [platformsInput, setPlatformsInput] = useState<SocialPlatform[]>([
     "youtube",
@@ -269,7 +266,6 @@ export function AutopremiereDashboard() {
       musicMood: selectedJob.overrides.musicMood ?? selectedJob.musicMood,
       musicVolume: selectedJob.overrides.musicVolume ?? 0.25,
       duckingRatio: selectedJob.overrides.duckingRatio ?? 0.75,
-      colorGrade: selectedJob.overrides.colorGrade ?? selectedJob.colorGrade,
       captionStyle:
         selectedJob.overrides.captionStyle ??
         selectedJob.styleProfile?.typography.captionVariant ??
@@ -408,7 +404,6 @@ export function AutopremiereDashboard() {
           targetPlatforms: platformsInput,
           quality: qualityInput,
           musicMood: musicMoodInput,
-          colorGrade: colorGradeInput,
         }),
       });
       if (res.ok) {
@@ -1248,8 +1243,8 @@ export function AutopremiereDashboard() {
                   </div>
                 </div>
 
-                {/* Audio, Grade, Quality */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                {/* Audio & Render Quality */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
                       Music Mood
@@ -1265,25 +1260,6 @@ export function AutopremiereDashboard() {
                       <option value="ambient">Studio Ambient</option>
                       <option value="lofi">Lo-Fi Beat</option>
                       <option value="none">Voiceover Only</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      Color Grade
-                    </label>
-                    <select
-                      value={colorGradeInput}
-                      onChange={(e) =>
-                        setColorGradeInput(e.target.value as ColorGradePreset)
-                      }
-                      className={SELECT_CLASS}
-                    >
-                      <option value="cinematic_warm">Cinematic Warm</option>
-                      <option value="neutral_punch">Neutral Punch</option>
-                      <option value="cyber_neon">Cyber Neon</option>
-                      <option value="noir_contrast">Noir Contrast</option>
-                      <option value="none">Natural</option>
                     </select>
                   </div>
 
@@ -1660,31 +1636,6 @@ export function AutopremiereDashboard() {
                               <option value="energetic">Energetic</option>
                               <option value="ambient">Ambient</option>
                               <option value="lofi">Lo-Fi</option>
-                              <option value="none">None</option>
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="mb-1.5 block text-xs font-medium text-slate-600">
-                              Color Grade
-                            </label>
-                            <select
-                              value={
-                                draftOverrides.colorGrade ?? "cinematic_warm"
-                              }
-                              onChange={(e) =>
-                                setDraftOverrides((p) => ({
-                                  ...p,
-                                  colorGrade: e.target
-                                    .value as ColorGradePreset,
-                                }))
-                              }
-                              className={SELECT_CLASS}
-                            >
-                              <option value="cinematic_warm">Cinematic Warm</option>
-                              <option value="neutral_punch">Neutral Punch</option>
-                              <option value="cyber_neon">Cyber Neon</option>
-                              <option value="noir_contrast">Noir Contrast</option>
                               <option value="none">None</option>
                             </select>
                           </div>

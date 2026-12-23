@@ -9,7 +9,6 @@ import type { AutopremiereVideoProps } from "../../remotion/types";
 import type {
   AnimationStyleId,
   AspectFormat,
-  ColorGradePreset,
   EditDecisionList,
   QualityPreset,
   RenderArtifact,
@@ -114,21 +113,6 @@ async function startStorageAssetServer(): Promise<{
   };
 }
 
-function getFfmpegGradeFilter(preset: ColorGradePreset): string | null {
-  switch (preset) {
-    case "cinematic_warm":
-      return "eq=contrast=1.06:saturation=1.14,colorbalance=rs=0.04:gs=0.01:bs=-0.03";
-    case "neutral_punch":
-      return "eq=contrast=1.1:saturation=1.08:brightness=0.02";
-    case "cyber_neon":
-      return "eq=contrast=1.14:saturation=1.32,colorbalance=rs=-0.03:gs=0.02:bs=0.06";
-    case "noir_contrast":
-      return "eq=contrast=1.24:saturation=0.45:brightness=-0.02";
-    default:
-      return null;
-  }
-}
-
 function qualityToCrf(quality: QualityPreset): number {
   switch (quality) {
     case "draft":
@@ -225,7 +209,6 @@ async function renderFallbackFfmpegVideo(params: {
   fps: number;
   durationSec: number;
   quality: QualityPreset;
-  colorGrade: ColorGradePreset;
   mixedAudioPath: string;
   editDir: string;
   outMp4Path: string;
@@ -234,7 +217,6 @@ async function renderFallbackFfmpegVideo(params: {
   const crf = String(qualityToCrf(params.quality));
   const assFile = path.join(params.editDir, "captions.ass");
   const hasAss = fs.existsSync(assFile);
-  const grade = getFfmpegGradeFilter(params.colorGrade);
 
   // Copy captions.ass into out dir temporarily so relative filename works cleanly on Windows FFmpeg
   const outDir = path.dirname(params.outMp4Path);
@@ -249,9 +231,6 @@ async function renderFallbackFfmpegVideo(params: {
   ];
   if (hasAss) {
     vfParts.push(`ass=${localAssName}`);
-  }
-  if (grade) {
-    vfParts.push(grade);
   }
 
   await execFileAsync(
@@ -298,7 +277,6 @@ export async function renderJobComposition(params: {
   edl: EditDecisionList;
   overrides: TimelineOverrides;
   quality: QualityPreset;
-  colorGrade: ColorGradePreset;
   animationStyle?: AnimationStyleId;
   styleProfile?: StyleProfile | null;
   mixedAudioPath: string;
@@ -312,7 +290,6 @@ export async function renderJobComposition(params: {
     edl,
     overrides,
     quality,
-    colorGrade,
     animationStyle,
     styleProfile,
     mixedAudioPath,
@@ -352,11 +329,11 @@ export async function renderJobComposition(params: {
     hookSubtitle: overrides.hookSubtitle || script.hookSubtitle,
     lowerThirdTitle: overrides.lowerThirdTitle || script.lowerThirdTitle,
     lowerThirdSubtitle: overrides.lowerThirdSubtitle || script.lowerThirdSubtitle,
+    characters: script.characters,
     scenes: script.scenes,
     captions,
     captionsEnabled: overrides.captionsEnabled !== false,
     captionStyle: resolvedCaptionStyle,
-    colorGrade: overrides.colorGrade || colorGrade,
     animationStyle: effectiveStyle.styleKind,
     styleProfile: effectiveStyle,
     durationInFrames,
@@ -538,7 +515,6 @@ export async function renderJobComposition(params: {
       fps,
       durationSec,
       quality,
-      colorGrade: inputProps.colorGrade,
       mixedAudioPath,
       editDir,
       outMp4Path: finalMp4Path,
@@ -575,7 +551,6 @@ export async function renderRequestedFormats(params: {
   edl: EditDecisionList;
   overrides: TimelineOverrides;
   quality: QualityPreset;
-  colorGrade: ColorGradePreset;
   animationStyle?: AnimationStyleId;
   styleProfile?: StyleProfile | null;
   mixedAudioPath: string;

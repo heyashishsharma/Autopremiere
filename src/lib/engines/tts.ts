@@ -2,11 +2,35 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { resolveFfprobePath } from "../binaries";
+import { resolveFfmpegPath, resolveFfprobePath } from "../binaries";
 import { getEnvValue } from "../env";
-import type { CaptionWord, MusicMood, VideoLanguage, VideoScript } from "../types";
+import type {
+  CaptionWord,
+  DialogueLine,
+  MusicMood,
+  StoryCharacterDef,
+  VideoLanguage,
+  VideoScript,
+} from "../types";
 
 const execFileAsync = promisify(execFile);
+
+interface TurnSpec {
+  sceneIdx: number;
+  turnIdx: number;
+  speakerId: string;
+  speakerName: string;
+  speakerColor: string;
+  voiceGender: "female" | "male" | "neutral";
+  text: string;
+}
+
+interface TurnAudioClip {
+  turn: TurnSpec;
+  filePath: string;
+  durationSec: number;
+  captions: CaptionWord[];
+}
 
 function writePcm16BufferAsWav(
   filePath: string,
@@ -63,18 +87,22 @@ async function probeAudioDuration(audioPath: string, fallbackSec: number): Promi
       { timeout: 8000 }
     );
     const val = Number.parseFloat(stdout.trim());
-    return Number.isFinite(val) && val > 0.5 ? val : fallbackSec;
+    return Number.isFinite(val) && val > 0.35 ? val : fallbackSec;
   } catch {
     return fallbackSec;
   }
 }
 
-function estimateWordCaptions(text: string, totalSec: number): CaptionWord[] {
+function estimateWordCaptions(
+  text: string,
+  totalSec: number,
+  turn?: Pick<TurnSpec, "speakerId" | "speakerName" | "speakerColor">
+): CaptionWord[] {
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
   const totalWeight = words.reduce((acc, w) => acc + Math.max(2, w.length), 0);
-  let cursor = 0.08;
-  const activeSpan = Math.max(1, totalSec - 0.16);
+  let cursor = 0.04;
+  const activeSpan = Math.max(0.4, totalSec - 0.1);
   return words.map((w) => {
     const weight = Math.max(2, w.length);
     const dur = (activeSpan * weight) / totalWeight;
@@ -85,63 +113,690 @@ function estimateWordCaptions(text: string, totalSec: number): CaptionWord[] {
       word: w,
       startSec,
       endSec,
+      speakerId: turn?.speakerId,
+      speakerName: turn?.speakerName,
+      speakerColor: turn?.speakerColor,
       isFiller: false,
       confidence: 0.92,
     };
   });
 }
 
-function synthesizeLocalVoiceoverWav(
-  script: VideoScript,
-  outputPath: string
-): { captions: CaptionWord[]; durationSec: number } {
-  const sampleRate = 24000;
-  const introGapSec = 0.5;
-  let cursorSec = introGapSec;
-  const sceneWordTimings: Array<{ word: string; startSec: number; endSec: number }> = [];
+function buildWordsFromElevenLabsAlignment(
+  alignment: {
+    characters: string[];
+    character_start_times_seconds: number[];
+    character_end_times_seconds: number[];
+  },
+  turn?: Pick<TurnSpec, "speakerId" | "speakerName" | "speakerColor">
+): CaptionWord[] {
+  const words: CaptionWord[] = [];
+  let buf = "";
+  let wordStart = -1;
+  let wordEnd = 0;
 
-  for (let sIdx = 0; sIdx < script.scenes.length; sIdx++) {
-    const scene = script.scenes[sIdx];
-    const words = scene.narration.trim().split(/\s+/).filter(Boolean);
+  for (let i = 0; i < alignment.characters.length; i++) {
+    const ch = alignment.characters[i];
+    const st = alignment.character_start_times_seconds[i] ?? wordEnd;
+    const en = alignment.character_end_times_seconds[i] ?? st + 0.08;
 
-    if (sIdx === 1) {
-      sceneWordTimings.push({
-        word: "umm",
-        startSec: Number(cursorSec.toFixed(3)),
-        endSec: Number((cursorSec + 0.28).toFixed(3)),
-      });
-      cursorSec += 0.34;
-    }
-
-    const rawSceneSpeechSec = Math.max(2.0, scene.durationSec - 0.35);
-    const totalWeight = words.reduce((acc, w) => acc + Math.max(2, w.length), 0) || 1;
-
-    for (const w of words) {
-      const weight = Math.max(2, w.length);
-      const wordDur = (rawSceneSpeechSec * weight) / totalWeight;
-      const startSec = Number(cursorSec.toFixed(3));
-      const endSec = Number((cursorSec + wordDur * 0.88).toFixed(3));
-      sceneWordTimings.push({ word: w, startSec, endSec });
-      cursorSec += wordDur;
-    }
-
-    if (sIdx < script.scenes.length - 1) {
-      cursorSec += 0.45;
+    if (/\s/.test(ch)) {
+      if (buf.length > 0) {
+        const bare = buf.toLowerCase().replace(/[^a-z]/g, "");
+        words.push({
+          word: buf,
+          startSec: Number(wordStart.toFixed(3)),
+          endSec: Number(wordEnd.toFixed(3)),
+          speakerId: turn?.speakerId,
+          speakerName: turn?.speakerName,
+          speakerColor: turn?.speakerColor,
+          isFiller: bare === "umm" || bare === "uh" || bare === "er",
+        });
+        buf = "";
+        wordStart = -1;
+      }
+    } else {
+      if (wordStart < 0) wordStart = st;
+      buf += ch;
+      wordEnd = en;
     }
   }
 
-  const allCaptions = sceneWordTimings.map((item) => {
-    const bare = item.word.toLowerCase().replace(/[^a-z]/g, "");
-    return {
-      word: item.word,
-      startSec: item.startSec,
-      endSec: item.endSec,
+  if (buf.length > 0) {
+    const bare = buf.toLowerCase().replace(/[^a-z]/g, "");
+    words.push({
+      word: buf,
+      startSec: Number(wordStart.toFixed(3)),
+      endSec: Number(wordEnd.toFixed(3)),
+      speakerId: turn?.speakerId,
+      speakerName: turn?.speakerName,
+      speakerColor: turn?.speakerColor,
       isFiller: bare === "umm" || bare === "uh" || bare === "er",
-      confidence: 0.97,
-    };
+    });
+  }
+
+  return words;
+}
+
+function extractTurnsFromScript(script: VideoScript): TurnSpec[] {
+  const charMap = new Map<string, StoryCharacterDef>();
+  for (const c of script.characters ?? []) {
+    charMap.set(c.id, c);
+  }
+
+  const turns: TurnSpec[] = [];
+  for (const scene of script.scenes) {
+    const rawDialogue: DialogueLine[] =
+      scene.dialogue && scene.dialogue.length > 0
+        ? scene.dialogue
+        : [
+            {
+              speakerId: scene.speakerId || "char_1",
+              speakerName: scene.speakerName || charMap.get("char_1")?.name || "Maya",
+              text: scene.narration,
+              emotion: scene.visuals?.characterExpression ?? "curious",
+              action: scene.visuals?.characterAction ?? "talking" in [] ? "holding_prop" : scene.visuals?.characterAction ?? "holding_prop",
+              durationSec: scene.durationSec,
+            },
+          ];
+
+    rawDialogue.forEach((line, turnIdx) => {
+      const text = (line.text || "").trim();
+      if (!text) return;
+      const charDef = charMap.get(line.speakerId);
+      const fallbackGender =
+        line.speakerId === "char_2" ? "male" : "female";
+      turns.push({
+        sceneIdx: scene.index,
+        turnIdx,
+        speakerId: line.speakerId || (turnIdx % 2 === 0 ? "char_1" : "char_2"),
+        speakerName: charDef?.name || line.speakerName || (turnIdx % 2 === 0 ? "Maya" : "Leo"),
+        speakerColor:
+          charDef?.jacketColor || (line.speakerId === "char_2" ? "#f59e0b" : "#38bdf8"),
+        voiceGender: charDef?.voiceGender || fallbackGender,
+        text,
+      });
+    });
+  }
+  return turns;
+}
+
+/** Merge multi-turn clip tracks with a crisp conversational beat gap and update script timings cleanly. */
+async function assembleTurnTracksAndSyncScript(params: {
+  script: VideoScript;
+  clips: TurnAudioClip[];
+  outputWavPath: string;
+}): Promise<{
+  voiceoverPath: string;
+  captions: CaptionWord[];
+  durationSec: number;
+}> {
+  const { script, clips, outputWavPath } = params;
+  const ffmpegBin = resolveFfmpegPath();
+  const gapSec = 0.08;
+
+  if (clips.length === 1) {
+    await execFileAsync(
+      ffmpegBin,
+      ["-y", "-i", clips[0].filePath, "-ar", "24000", "-ac", "1", outputWavPath],
+      { timeout: 25000 }
+    );
+  } else {
+    const inputs: string[] = [];
+    const filterParts: string[] = [];
+    const concatRefs: string[] = [];
+    clips.forEach((c, idx) => {
+      inputs.push("-i", c.filePath);
+      const pad = idx < clips.length - 1 ? `,apad=pad_dur=${gapSec}` : "";
+      filterParts.push(
+        `[${idx}:a]aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono${pad}[a${idx}]`
+      );
+      concatRefs.push(`[a${idx}]`);
+    });
+    const filterComplex = `${filterParts.join(";")};${concatRefs.join("")}concat=n=${clips.length}:v=0:a=1[outa]`;
+    await execFileAsync(
+      ffmpegBin,
+      [
+        "-y",
+        ...inputs,
+        "-filter_complex",
+        filterComplex,
+        "-map",
+        "[outa]",
+        "-ar",
+        "24000",
+        "-ac",
+        "1",
+        outputWavPath,
+      ],
+      { timeout: 45000 }
+    );
+  }
+
+  let cursorSec = 0;
+  const allCaptions: CaptionWord[] = [];
+
+  // Recompute exact scene & dialogue line timings from measured audio clips
+  const sceneBounds = new Map<number, { startSec: number; endSec: number }>();
+
+  for (let i = 0; i < clips.length; i++) {
+    const clip = clips[i];
+    const startSec = Number(cursorSec.toFixed(3));
+    const spokenEnd = startSec + clip.durationSec;
+
+    for (const cw of clip.captions) {
+      allCaptions.push({
+        ...cw,
+        startSec: Number((startSec + cw.startSec).toFixed(3)),
+        endSec: Number((startSec + cw.endSec).toFixed(3)),
+        speakerId: clip.turn.speakerId,
+        speakerName: clip.turn.speakerName,
+        speakerColor: clip.turn.speakerColor,
+      });
+    }
+
+    const scene = script.scenes.find((s) => s.index === clip.turn.sceneIdx);
+    const line = scene?.dialogue?.[clip.turn.turnIdx];
+    const padAfter = i < clips.length - 1 ? gapSec : 0;
+    const turnEnd = Number((spokenEnd + padAfter).toFixed(3));
+
+    if (line) {
+      line.startSec = startSec;
+      line.endSec = turnEnd;
+      line.durationSec = Number((turnEnd - startSec).toFixed(2));
+    }
+
+    const prev = sceneBounds.get(clip.turn.sceneIdx);
+    if (!prev) {
+      sceneBounds.set(clip.turn.sceneIdx, { startSec, endSec: turnEnd });
+    } else {
+      prev.endSec = Math.max(prev.endSec, turnEnd);
+    }
+
+    cursorSec = spokenEnd + padAfter;
+  }
+
+  // Update each scene's startSec & durationSec cleanly
+  for (const scene of script.scenes) {
+    const b = sceneBounds.get(scene.index);
+    if (b) {
+      scene.startSec = Number(b.startSec.toFixed(2));
+      scene.durationSec = Number(Math.max(1.2, b.endSec - b.startSec).toFixed(2));
+    }
+  }
+
+  const probedDur = await probeAudioDuration(outputWavPath, cursorSec);
+  script.totalDurationSec = Number(Math.max(probedDur, cursorSec).toFixed(2));
+
+  return {
+    voiceoverPath: outputWavPath,
+    captions: allCaptions,
+    durationSec: script.totalDurationSec,
+  };
+}
+
+interface ElevenLabsVoiceInfo {
+  voice_id: string;
+  category?: string;
+  labels?: Record<string, string>;
+}
+
+async function discoverCharacterVoicesElevenLabs(
+  apiKey: string,
+  preferredVoiceId: string
+): Promise<{
+  femalePool: string[];
+  malePool: string[];
+  allAccessible: string[];
+}> {
+  const recFemale = ["EXAVITQu4vr4xnSDxMaL", "21m00Tcm4TlvDq8ikWAM"]; // Sarah, Rachel
+  const recMale = [
+    preferredVoiceId,
+    "JBFqnCBsd6RMkjVDRZzb", // George
+    "TX3LPaxmHKxFdv7VOQHJ", // Liam
+    "CwhRBWXzGAHq8TQ4Fs17", // Roger
+  ].filter(Boolean);
+
+  try {
+    const res = await fetch("https://api.elevenlabs.io/v1/voices", {
+      headers: { "xi-api-key": apiKey },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { voices?: ElevenLabsVoiceInfo[] };
+      const voices = data.voices ?? [];
+      const femalePool: string[] = [];
+      const malePool: string[] = [];
+      const allAccessible: string[] = [];
+
+      for (const v of voices) {
+        allAccessible.push(v.voice_id);
+        const gender = (v.labels?.gender || "").toLowerCase();
+        if (gender === "female") femalePool.push(v.voice_id);
+        else if (gender === "male") malePool.push(v.voice_id);
+      }
+
+      if (preferredVoiceId && allAccessible.includes(preferredVoiceId)) {
+        if (!malePool.includes(preferredVoiceId)) malePool.unshift(preferredVoiceId);
+      }
+      if (femalePool.length === 0 && allAccessible.length > 1) {
+        femalePool.push(
+          allAccessible.find((id) => id !== malePool[0]) || allAccessible[0]
+        );
+      }
+      if (malePool.length === 0 && allAccessible.length > 0) {
+        malePool.push(
+          allAccessible.find((id) => id !== femalePool[0]) || allAccessible[0]
+        );
+      }
+      return { femalePool, malePool, allAccessible };
+    }
+  } catch {
+    // fall back below
+  }
+
+  return {
+    femalePool: recFemale,
+    malePool: recMale,
+    allAccessible: Array.from(new Set([...recMale, ...recFemale])),
+  };
+}
+
+async function synthesizeTurnElevenLabs(params: {
+  apiKey: string;
+  voiceCandidates: string[];
+  text: string;
+  outPath: string;
+  turn: TurnSpec;
+  warnings: string[];
+}): Promise<{ durationSec: number; captions: CaptionWord[]; usedVoiceId: string } | null> {
+  for (const candidateId of params.voiceCandidates) {
+    try {
+      const res = await fetch(
+        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
+          candidateId
+        )}/with-timestamps`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "xi-api-key": params.apiKey,
+          },
+          body: JSON.stringify({
+            text: params.text,
+            model_id: "eleven_multilingual_v2",
+            voice_settings: { stability: 0.45, similarity_boost: 0.8 },
+          }),
+          signal: AbortSignal.timeout(25000),
+        }
+      );
+
+      if (res.ok) {
+        const data = (await res.json()) as {
+          audio_base64?: string;
+          alignment?: {
+            characters: string[];
+            character_start_times_seconds: number[];
+            character_end_times_seconds: number[];
+          };
+        };
+        if (data.audio_base64) {
+          fs.writeFileSync(params.outPath, Buffer.from(data.audio_base64, "base64"));
+          const probedDur = await probeAudioDuration(params.outPath, 2.5);
+          const captions = data.alignment
+            ? buildWordsFromElevenLabsAlignment(data.alignment, params.turn)
+            : estimateWordCaptions(params.text, probedDur, params.turn);
+          const lastWordEnd =
+            captions.length > 0 ? captions[captions.length - 1].endSec + 0.06 : probedDur;
+          return {
+            durationSec: Number(Math.max(probedDur, lastWordEnd).toFixed(3)),
+            captions,
+            usedVoiceId: candidateId,
+          };
+        }
+      } else {
+        const errBody = (await res.text()).slice(0, 140);
+        params.warnings.push(
+          `ElevenLabs turn (${params.turn.speakerName}) ${candidateId} HTTP ${res.status}: ${errBody}`
+        );
+        if (res.status === 402 || res.status === 404) continue;
+      }
+    } catch (err) {
+      params.warnings.push(
+        `ElevenLabs turn (${params.turn.speakerName}) error: ${
+          err instanceof Error ? err.message : "unknown"
+        }`
+      );
+    }
+
+    // Standard flash endpoint fallback
+    try {
+      const resStd = await fetch(
+        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(candidateId)}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "xi-api-key": params.apiKey,
+          },
+          body: JSON.stringify({
+            text: params.text,
+            model_id: "eleven_flash_v2_5",
+          }),
+          signal: AbortSignal.timeout(25000),
+        }
+      );
+      if (resStd.ok) {
+        fs.writeFileSync(params.outPath, Buffer.from(await resStd.arrayBuffer()));
+        const probedDur = await probeAudioDuration(params.outPath, 2.5);
+        return {
+          durationSec: probedDur,
+          captions: estimateWordCaptions(params.text, probedDur, params.turn),
+          usedVoiceId: candidateId,
+        };
+      }
+    } catch {
+      // continue
+    }
+  }
+  return null;
+}
+
+async function tryElevenLabsMultiVoice(params: {
+  apiKey: string;
+  preferredVoiceId: string;
+  script: VideoScript;
+  turns: TurnSpec[];
+  audioDir: string;
+  warnings: string[];
+}): Promise<{
+  voiceoverPath: string;
+  captions: CaptionWord[];
+  durationSec: number;
+  voiceSummary: string;
+} | null> {
+  const { femalePool, malePool, allAccessible } =
+    await discoverCharacterVoicesElevenLabs(params.apiKey, params.preferredVoiceId);
+
+  const clips: TurnAudioClip[] = [];
+  const usedVoicesBySpeaker = new Map<string, string>();
+
+  for (let i = 0; i < params.turns.length; i++) {
+    const turn = params.turns[i];
+    const cachedVoice = usedVoicesBySpeaker.get(turn.speakerId);
+    const otherSpeakerVoice = Array.from(usedVoicesBySpeaker.entries()).find(
+      ([sid]) => sid !== turn.speakerId
+    )?.[1];
+
+    let candidates: string[];
+    if (cachedVoice) {
+      candidates = [cachedVoice];
+    } else if (turn.voiceGender === "female") {
+      candidates = [
+        ...femalePool.filter((id) => id !== otherSpeakerVoice),
+        ...allAccessible.filter((id) => id !== otherSpeakerVoice),
+        ...allAccessible,
+      ];
+    } else {
+      candidates = [
+        ...malePool.filter((id) => id !== otherSpeakerVoice),
+        ...allAccessible.filter((id) => id !== otherSpeakerVoice),
+        ...allAccessible,
+      ];
+    }
+
+    const uniqueCandidates = Array.from(new Set(candidates)).slice(0, 4);
+    const turnMp3 = path.join(params.audioDir, `turn-${i + 1}.mp3`);
+    const res = await synthesizeTurnElevenLabs({
+      apiKey: params.apiKey,
+      voiceCandidates: uniqueCandidates,
+      text: turn.text,
+      outPath: turnMp3,
+      turn,
+      warnings: params.warnings,
+    });
+    if (!res) return null;
+
+    usedVoicesBySpeaker.set(turn.speakerId, res.usedVoiceId);
+    clips.push({
+      turn,
+      filePath: turnMp3,
+      durationSec: res.durationSec,
+      captions: res.captions,
+    });
+  }
+
+  const outWav = path.join(params.audioDir, "voiceover.wav");
+  const assembled = await assembleTurnTracksAndSyncScript({
+    script: params.script,
+    clips,
+    outputWavPath: outWav,
   });
 
-  const totalSec = Number((cursorSec + 0.4).toFixed(2));
+  const voiceSummary = Array.from(usedVoicesBySpeaker.entries())
+    .map(([sid, vid]) => `${sid}=${vid.slice(0, 6)}`)
+    .join(", ");
+
+  return { ...assembled, voiceSummary };
+}
+
+async function tryGeminiMultiVoiceTts(params: {
+  apiKey: string;
+  script: VideoScript;
+  turns: TurnSpec[];
+  language: VideoLanguage;
+  audioDir: string;
+  warnings: string[];
+}): Promise<{
+  voiceoverPath: string;
+  captions: CaptionWord[];
+  durationSec: number;
+} | null> {
+  const models = ["gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview"];
+  const clips: TurnAudioClip[] = [];
+
+  for (let i = 0; i < params.turns.length; i++) {
+    const turn = params.turns[i];
+    const voiceName = turn.voiceGender === "female" ? "Aoede" : "Charon";
+    const promptPrefix =
+      params.language === "hi"
+        ? `Speak this single dialogue line as character ${turn.speakerName} in expressive Hindi (Devanagari):`
+        : `Speak this single dialogue line naturally as ${turn.speakerName} in an animated conversation:`;
+
+    let savedTurn: string | null = null;
+    for (const model of models) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            params.apiKey
+          )}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: `${promptPrefix}\n"${turn.text}"` }] }],
+              generationConfig: {
+                responseModalities: ["AUDIO"],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName },
+                  },
+                },
+              },
+            }),
+            signal: AbortSignal.timeout(25000),
+          }
+        );
+        if (!res.ok) continue;
+
+        const data = (await res.json()) as {
+          candidates?: Array<{
+            content?: {
+              parts?: Array<{ inlineData?: { mimeType?: string; data?: string } }>;
+            };
+          }>;
+        };
+        const inline = data.candidates?.[0]?.content?.parts?.find(
+          (p) => p.inlineData?.data
+        )?.inlineData;
+        if (!inline?.data) continue;
+
+        const audioBuf = Buffer.from(inline.data, "base64");
+        const wavPath = path.join(params.audioDir, `turn-${i + 1}.wav`);
+        if (inline.mimeType?.includes("wav")) {
+          fs.writeFileSync(wavPath, audioBuf);
+        } else {
+          const rateMatch = inline.mimeType?.match(/rate=(\d+)/);
+          const sr = rateMatch ? Number.parseInt(rateMatch[1], 10) : 24000;
+          writePcm16BufferAsWav(wavPath, audioBuf, sr, 1);
+        }
+        savedTurn = wavPath;
+        break;
+      } catch {
+        // try next model
+      }
+    }
+
+    if (!savedTurn) {
+      params.warnings.push(`Gemini TTS failed on turn ${i + 1} (${turn.speakerName})`);
+      return null;
+    }
+
+    const dur = await probeAudioDuration(savedTurn, 2.5);
+    clips.push({
+      turn,
+      filePath: savedTurn,
+      durationSec: dur,
+      captions: estimateWordCaptions(turn.text, dur, turn),
+    });
+  }
+
+  return assembleTurnTracksAndSyncScript({
+    script: params.script,
+    clips,
+    outputWavPath: path.join(params.audioDir, "voiceover.wav"),
+  });
+}
+
+async function tryOpenAiMultiVoiceTts(params: {
+  apiKey: string;
+  script: VideoScript;
+  turns: TurnSpec[];
+  audioDir: string;
+  warnings: string[];
+}): Promise<{
+  voiceoverPath: string;
+  captions: CaptionWord[];
+  durationSec: number;
+} | null> {
+  const clips: TurnAudioClip[] = [];
+
+  for (let i = 0; i < params.turns.length; i++) {
+    const turn = params.turns[i];
+    const voice = turn.voiceGender === "female" ? "nova" : "onyx";
+    try {
+      const res = await fetch("https://api.openai.com/v1/audio/speech", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${params.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: "tts-1",
+          voice,
+          input: turn.text,
+          response_format: "mp3",
+        }),
+        signal: AbortSignal.timeout(25000),
+      });
+      if (!res.ok) return null;
+
+      const mp3Path = path.join(params.audioDir, `turn-${i + 1}.mp3`);
+      fs.writeFileSync(mp3Path, Buffer.from(await res.arrayBuffer()));
+      const dur = await probeAudioDuration(mp3Path, 2.5);
+      clips.push({
+        turn,
+        filePath: mp3Path,
+        durationSec: dur,
+        captions: estimateWordCaptions(turn.text, dur, turn),
+      });
+    } catch (err) {
+      params.warnings.push(
+        `OpenAI TTS error: ${err instanceof Error ? err.message : "unknown"}`
+      );
+      return null;
+    }
+  }
+
+  return assembleTurnTracksAndSyncScript({
+    script: params.script,
+    clips,
+    outputWavPath: path.join(params.audioDir, "voiceover.wav"),
+  });
+}
+
+function synthesizeLocalMultiVoiceWav(
+  script: VideoScript,
+  turns: TurnSpec[],
+  outputPath: string
+): { captions: CaptionWord[]; durationSec: number } {
+  const sampleRate = 24000;
+  let cursorSec = 0.25;
+  const allCaptions: CaptionWord[] = [];
+
+  const sceneBounds = new Map<number, { startSec: number; endSec: number }>();
+
+  for (let tIdx = 0; tIdx < turns.length; tIdx++) {
+    const turn = turns[tIdx];
+    const words = turn.text.trim().split(/\s+/).filter(Boolean);
+    const estTurnDur = Math.max(1.4, words.length * 0.34);
+    const totalWeight = words.reduce((acc, w) => acc + Math.max(2, w.length), 0) || 1;
+    const turnStart = cursorSec;
+
+    for (const w of words) {
+      const weight = Math.max(2, w.length);
+      const wordDur = (estTurnDur * weight) / totalWeight;
+      const startSec = Number(cursorSec.toFixed(3));
+      const endSec = Number((cursorSec + wordDur * 0.88).toFixed(3));
+      allCaptions.push({
+        word: w,
+        startSec,
+        endSec,
+        speakerId: turn.speakerId,
+        speakerName: turn.speakerName,
+        speakerColor: turn.speakerColor,
+        isFiller: false,
+        confidence: 0.96,
+      });
+      cursorSec += wordDur;
+    }
+
+    const turnEnd = Number((cursorSec + 0.14).toFixed(3));
+    const scene = script.scenes.find((s) => s.index === turn.sceneIdx);
+    const line = scene?.dialogue?.[turn.turnIdx];
+    if (line) {
+      line.startSec = Number(turnStart.toFixed(2));
+      line.endSec = turnEnd;
+      line.durationSec = Number((turnEnd - turnStart).toFixed(2));
+    }
+    const prev = sceneBounds.get(turn.sceneIdx);
+    if (!prev) sceneBounds.set(turn.sceneIdx, { startSec: turnStart, endSec: turnEnd });
+    else prev.endSec = Math.max(prev.endSec, turnEnd);
+
+    cursorSec = turnEnd;
+  }
+
+  for (const scene of script.scenes) {
+    const b = sceneBounds.get(scene.index);
+    if (b) {
+      scene.startSec = Number(b.startSec.toFixed(2));
+      scene.durationSec = Number(Math.max(1.4, b.endSec - b.startSec).toFixed(2));
+    }
+  }
+
+  const totalSec = Number((cursorSec + 0.3).toFixed(2));
+  script.totalDurationSec = totalSec;
+
   const totalSamples = Math.ceil(totalSec * sampleRate);
   const samples = new Float32Array(totalSamples);
 
@@ -149,13 +804,15 @@ function synthesizeLocalVoiceoverWav(
     const startSample = Math.floor(w.startSec * sampleRate);
     const endSample = Math.min(totalSamples - 1, Math.floor(w.endSec * sampleRate));
     const len = Math.max(1, endSample - startSample);
-    const charSeed = w.word.charCodeAt(0) % 12;
-    const baseFreq = w.isFiller ? 115 : 140 + charSeed * 4.5;
+    const isSecondChar = w.speakerId === "char_2";
+    const charSeed = w.word.charCodeAt(0) % 10;
+    // Distinct pitch register per character (high bright vs deep warm)
+    const baseFreq = (isSecondChar ? 128 : 210) + charSeed * 4.2;
 
     for (let i = startSample; i < endSample; i++) {
       const localT = (i - startSample) / sampleRate;
       const progress = (i - startSample) / len;
-      const env = Math.sin(Math.PI * progress) * 0.35;
+      const env = Math.sin(Math.PI * progress) * 0.34;
       const f0 = baseFreq + Math.sin(localT * 14) * 6;
       const signal =
         0.55 * Math.sin(2 * Math.PI * f0 * localT) +
@@ -223,309 +880,6 @@ export function synthesizeBackgroundMusicWav(
   return outputPath;
 }
 
-function buildWordsFromElevenLabsAlignment(alignment: {
-  characters: string[];
-  character_start_times_seconds: number[];
-  character_end_times_seconds: number[];
-}): CaptionWord[] {
-  const words: CaptionWord[] = [];
-  let buf = "";
-  let wordStart = -1;
-  let wordEnd = 0;
-
-  for (let i = 0; i < alignment.characters.length; i++) {
-    const ch = alignment.characters[i];
-    const st = alignment.character_start_times_seconds[i] ?? wordEnd;
-    const en = alignment.character_end_times_seconds[i] ?? st + 0.08;
-
-    if (/\s/.test(ch)) {
-      if (buf.length > 0) {
-        const bare = buf.toLowerCase().replace(/[^a-z]/g, "");
-        words.push({
-          word: buf,
-          startSec: Number(wordStart.toFixed(3)),
-          endSec: Number(wordEnd.toFixed(3)),
-          isFiller: bare === "umm" || bare === "uh" || bare === "er",
-        });
-        buf = "";
-        wordStart = -1;
-      }
-    } else {
-      if (wordStart < 0) wordStart = st;
-      buf += ch;
-      wordEnd = en;
-    }
-  }
-
-  if (buf.length > 0) {
-    const bare = buf.toLowerCase().replace(/[^a-z]/g, "");
-    words.push({
-      word: buf,
-      startSec: Number(wordStart.toFixed(3)),
-      endSec: Number(wordEnd.toFixed(3)),
-      isFiller: bare === "umm" || bare === "uh" || bare === "er",
-    });
-  }
-
-  return words;
-}
-
-async function discoverAccessibleElevenLabsVoices(
-  apiKey: string,
-  preferredVoiceId: string
-): Promise<string[]> {
-  const candidates: string[] = [];
-  if (preferredVoiceId) candidates.push(preferredVoiceId);
-
-  const recommendedFree = [
-    "JBFqnCBsd6RMkjVDRZzb", // George
-    "TX3LPaxmHKxFdv7VOQHJ", // Liam
-    "EXAVITQu4vr4xnSDxMaL", // Sarah
-    "CwhRBWXzGAHq8TQ4Fs17", // Roger
-  ];
-
-  try {
-    const res = await fetch("https://api.elevenlabs.io/v1/voices", {
-      headers: { "xi-api-key": apiKey },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        voices?: Array<{ voice_id: string; category?: string }>;
-      };
-      const voices = data.voices ?? [];
-      for (const v of voices) {
-        if (v.category === "cloned" || v.category === "generated") {
-          if (!candidates.includes(v.voice_id)) candidates.push(v.voice_id);
-        }
-      }
-      for (const rec of recommendedFree) {
-        if (voices.some((v) => v.voice_id === rec) && !candidates.includes(rec)) {
-          candidates.push(rec);
-        }
-      }
-      for (const v of voices) {
-        if (!candidates.includes(v.voice_id)) candidates.push(v.voice_id);
-      }
-      return candidates.slice(0, 6);
-    }
-  } catch {
-    // ignore discovery error and fall back to recommended list
-  }
-
-  for (const rec of recommendedFree) {
-    if (!candidates.includes(rec)) candidates.push(rec);
-  }
-  return candidates;
-}
-
-async function tryElevenLabsSynthesis(params: {
-  apiKey: string;
-  voiceId: string;
-  text: string;
-  audioDir: string;
-  warnings: string[];
-}): Promise<{
-  voiceoverPath: string;
-  captions: CaptionWord[];
-  durationSec: number;
-  usedVoiceId: string;
-} | null> {
-  const voiceCandidates = await discoverAccessibleElevenLabsVoices(
-    params.apiKey,
-    params.voiceId
-  );
-
-  for (const candidateId of voiceCandidates) {
-    // Try /with-timestamps first for exact word alignment
-    try {
-      const res = await fetch(
-        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(candidateId)}/with-timestamps`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "xi-api-key": params.apiKey,
-          },
-          body: JSON.stringify({
-            text: params.text,
-            model_id: "eleven_multilingual_v2",
-            voice_settings: { stability: 0.48, similarity_boost: 0.78 },
-          }),
-          signal: AbortSignal.timeout(30000),
-        }
-      );
-
-      if (res.ok) {
-        const data = (await res.json()) as {
-          audio_base64?: string;
-          alignment?: {
-            characters: string[];
-            character_start_times_seconds: number[];
-            character_end_times_seconds: number[];
-          };
-        };
-        if (data.audio_base64) {
-          const mp3Path = path.join(params.audioDir, "voiceover.mp3");
-          fs.writeFileSync(mp3Path, Buffer.from(data.audio_base64, "base64"));
-          const probedDur = await probeAudioDuration(mp3Path, 14);
-          const captions = data.alignment
-            ? buildWordsFromElevenLabsAlignment(data.alignment)
-            : estimateWordCaptions(params.text, probedDur);
-          const dur =
-            captions.length > 0
-              ? Math.max(probedDur, captions[captions.length - 1].endSec + 0.35)
-              : probedDur;
-          return {
-            voiceoverPath: mp3Path,
-            captions,
-            durationSec: dur,
-            usedVoiceId: candidateId,
-          };
-        }
-      } else {
-        const errBody = (await res.text()).slice(0, 180);
-        params.warnings.push(
-          `ElevenLabs voice ${candidateId} (/with-timestamps) HTTP ${res.status}: ${errBody}`
-        );
-        // If voice itself isn't allowed on plan (402/404), try next accessible voice
-        if (res.status === 402 || res.status === 404) {
-          continue;
-        }
-      }
-    } catch (err) {
-      params.warnings.push(
-        `ElevenLabs voice ${candidateId} error: ${err instanceof Error ? err.message : "unknown"}`
-      );
-    }
-
-    // Try standard stream endpoint as fallback on same accessible voice
-    try {
-      const resStd = await fetch(
-        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(candidateId)}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "xi-api-key": params.apiKey,
-          },
-          body: JSON.stringify({
-            text: params.text,
-            model_id: "eleven_flash_v2_5",
-          }),
-          signal: AbortSignal.timeout(30000),
-        }
-      );
-      if (resStd.ok) {
-        const mp3Path = path.join(params.audioDir, "voiceover.mp3");
-        fs.writeFileSync(mp3Path, Buffer.from(await resStd.arrayBuffer()));
-        const probedDur = await probeAudioDuration(mp3Path, 14);
-        return {
-          voiceoverPath: mp3Path,
-          captions: estimateWordCaptions(params.text, probedDur),
-          durationSec: probedDur,
-          usedVoiceId: candidateId,
-        };
-      }
-    } catch {
-      // continue to next voice
-    }
-  }
-
-  return null;
-}
-
-async function tryGeminiTts(params: {
-  apiKey: string;
-  text: string;
-  language: VideoLanguage;
-  audioDir: string;
-  warnings: string[];
-}): Promise<{
-  voiceoverPath: string;
-  captions: CaptionWord[];
-  durationSec: number;
-} | null> {
-  const models = ["gemini-2.5-flash-preview-tts", "gemini-3.1-flash-tts-preview"];
-  const promptPrefix =
-    params.language === "hi"
-      ? "Read this Hindi Devanagari short-form story narration naturally with clear expressive Hindi pronunciation:"
-      : "Read this short-form video narration naturally with clear storytelling pacing:";
-  for (const model of models) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-          params.apiKey
-        )}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  {
-                    text: `${promptPrefix}\n\n${params.text}`,
-                  },
-                ],
-              },
-            ],
-            generationConfig: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName: "Charon" },
-                },
-              },
-            },
-          }),
-          signal: AbortSignal.timeout(30000),
-        }
-      );
-      if (!res.ok) {
-        const errTxt = (await res.text()).slice(0, 140);
-        params.warnings.push(`Gemini TTS (${model}) HTTP ${res.status}: ${errTxt}`);
-        continue;
-      }
-      const data = (await res.json()) as {
-        candidates?: Array<{
-          content?: {
-            parts?: Array<{
-              inlineData?: { mimeType?: string; data?: string };
-            }>;
-          };
-        }>;
-      };
-      const inline = data.candidates?.[0]?.content?.parts?.find(
-        (p) => p.inlineData?.data
-      )?.inlineData;
-      if (!inline?.data) continue;
-
-      const audioBuf = Buffer.from(inline.data, "base64");
-      const wavPath = path.join(params.audioDir, "voiceover.wav");
-      if (inline.mimeType?.includes("wav")) {
-        fs.writeFileSync(wavPath, audioBuf);
-      } else {
-        const rateMatch = inline.mimeType?.match(/rate=(\d+)/);
-        const sampleRate = rateMatch ? Number.parseInt(rateMatch[1], 10) : 24000;
-        writePcm16BufferAsWav(wavPath, audioBuf, sampleRate, 1);
-      }
-
-      const probedDur = await probeAudioDuration(wavPath, 14);
-      return {
-        voiceoverPath: wavPath,
-        captions: estimateWordCaptions(params.text, probedDur),
-        durationSec: probedDur,
-      };
-    } catch (err) {
-      params.warnings.push(
-        `Gemini TTS (${model}) error: ${err instanceof Error ? err.message : "unknown"}`
-      );
-    }
-  }
-  return null;
-}
-
 export async function synthesizeVoiceoverAndMusic(params: {
   script: VideoScript;
   musicMood: MusicMood;
@@ -537,29 +891,29 @@ export async function synthesizeVoiceoverAndMusic(params: {
   captions: CaptionWord[];
   durationSec: number;
   provider: "elevenlabs" | "gemini-tts" | "openai-tts" | "local-formant";
+  voiceSummary?: string;
   warnings: string[];
 }> {
   const { script, musicMood, audioDir } = params;
   const language: VideoLanguage = params.language === "hi" ? "hi" : "en";
   const warnings: string[] = [];
+  fs.mkdirSync(audioDir, { recursive: true });
+
+  const turns = extractTurnsFromScript(script);
   const elevenKey = getEnvValue("ELEVENLABS_API_KEY");
   const voiceId = getEnvValue("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb");
 
-  // 1. ElevenLabs TTS with automatic accessible-voice recovery
-  if (elevenKey) {
-    const elResult = await tryElevenLabsSynthesis({
+  // 1. Multi-Voice Character-by-Character ElevenLabs Synthesis
+  if (elevenKey && turns.length > 0) {
+    const elResult = await tryElevenLabsMultiVoice({
       apiKey: elevenKey,
-      voiceId,
-      text: script.narrationFullText,
+      preferredVoiceId: voiceId,
+      script,
+      turns,
       audioDir,
       warnings,
     });
     if (elResult) {
-      if (elResult.usedVoiceId !== voiceId) {
-        warnings.push(
-          `Configured ElevenLabs voice ${voiceId} required paid tier; auto-switched to accessible voice ${elResult.usedVoiceId}.`
-        );
-      }
       const bgmPath = synthesizeBackgroundMusicWav(
         musicMood,
         elResult.durationSec,
@@ -571,17 +925,19 @@ export async function synthesizeVoiceoverAndMusic(params: {
         captions: elResult.captions,
         durationSec: elResult.durationSec,
         provider: "elevenlabs",
+        voiceSummary: elResult.voiceSummary,
         warnings,
       };
     }
   }
 
-  // 2. Gemini Native TTS fallback
+  // 2. Multi-Voice Gemini Native TTS Fallback
   const geminiKey = getEnvValue("GEMINI_API_KEY");
-  if (geminiKey) {
-    const gemResult = await tryGeminiTts({
+  if (geminiKey && turns.length > 0) {
+    const gemResult = await tryGeminiMultiVoiceTts({
       apiKey: geminiKey,
-      text: script.narrationFullText,
+      script,
+      turns,
       language,
       audioDir,
       warnings,
@@ -603,56 +959,40 @@ export async function synthesizeVoiceoverAndMusic(params: {
     }
   }
 
-  // 3. OpenAI TTS fallback
+  // 3. Multi-Voice OpenAI TTS Fallback
   const openAiKey = getEnvValue("OPENAI_API_KEY");
-  if (openAiKey) {
-    try {
-      const res = await fetch("https://api.openai.com/v1/audio/speech", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${openAiKey}`,
-        },
-        body: JSON.stringify({
-          model: "tts-1",
-          voice: "onyx",
-          input: script.narrationFullText,
-          response_format: "mp3",
-        }),
-        signal: AbortSignal.timeout(25000),
-      });
-
-      if (res.ok) {
-        const buf = Buffer.from(await res.arrayBuffer());
-        const mp3Path = path.join(audioDir, "voiceover.mp3");
-        fs.writeFileSync(mp3Path, buf);
-        const dur = await probeAudioDuration(mp3Path, script.totalDurationSec);
-        const bgmPath = synthesizeBackgroundMusicWav(
-          musicMood,
-          dur,
-          path.join(audioDir, "bgm.wav")
-        );
-        return {
-          voiceoverPath: mp3Path,
-          bgmPath,
-          captions: estimateWordCaptions(script.narrationFullText, dur),
-          durationSec: dur,
-          provider: "openai-tts",
-          warnings,
-        };
-      } else {
-        warnings.push(`OpenAI TTS HTTP ${res.status}: ${(await res.text()).slice(0, 140)}`);
-      }
-    } catch (err) {
-      warnings.push(
-        `OpenAI TTS error: ${err instanceof Error ? err.message : "unknown"}`
+  if (openAiKey && turns.length > 0) {
+    const oaiResult = await tryOpenAiMultiVoiceTts({
+      apiKey: openAiKey,
+      script,
+      turns,
+      audioDir,
+      warnings,
+    });
+    if (oaiResult) {
+      const bgmPath = synthesizeBackgroundMusicWav(
+        musicMood,
+        oaiResult.durationSec,
+        path.join(audioDir, "bgm.wav")
       );
+      return {
+        voiceoverPath: oaiResult.voiceoverPath,
+        bgmPath,
+        captions: oaiResult.captions,
+        durationSec: oaiResult.durationSec,
+        provider: "openai-tts",
+        warnings,
+      };
     }
   }
 
-  // 4. Local deterministic fallback
+  // 4. Local Deterministic Multi-Voice Formant Fallback
   const wavPath = path.join(audioDir, "voiceover.wav");
-  const { captions, durationSec } = synthesizeLocalVoiceoverWav(script, wavPath);
+  const { captions, durationSec } = synthesizeLocalMultiVoiceWav(
+    script,
+    turns,
+    wavPath
+  );
   const bgmPath = synthesizeBackgroundMusicWav(
     musicMood,
     durationSec,

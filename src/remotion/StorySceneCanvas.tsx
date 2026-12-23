@@ -4,8 +4,10 @@ import type {
   AnimationStyleId,
   CharacterAction,
   CharacterExpression,
+  DialogueLine,
   LightingMood,
   SceneProp,
+  StoryCharacterDef,
   StoryEnvironment,
   StorySceneVisuals,
   StyleProfile,
@@ -19,6 +21,11 @@ interface SceneCanvasProps {
   keyPointValue?: string;
   sceneIndex?: number;
   styleProfile?: StyleProfile | null;
+  characters?: StoryCharacterDef[];
+  charactersInScene?: string[];
+  dialogue?: DialogueLine[];
+  hasActiveWord?: boolean;
+  activeSpeakerId?: string;
   accentColor: string;
   timeSec: number;
   sceneTimeSec: number;
@@ -690,6 +697,7 @@ const PaperCutoutDiorama: React.FC<{
 };
 
 const StoryCharacter: React.FC<{
+  charUid: string;
   action: CharacterAction;
   expression: CharacterExpression;
   prop: SceneProp;
@@ -703,7 +711,14 @@ const StoryCharacter: React.FC<{
   x: number;
   y: number;
   scale: number;
+  facing?: 1 | -1;
+  isSpeaking?: boolean;
+  isWordVoiced?: boolean;
+  reactionToOther?: DialogueLine["reactionToOther"];
+  voiceGender?: "female" | "male" | "neutral";
+  glasses?: boolean;
 }> = ({
+  charUid,
   action,
   expression,
   prop,
@@ -717,50 +732,117 @@ const StoryCharacter: React.FC<{
   x,
   y,
   scale,
+  facing = 1,
+  isSpeaking = false,
+  isWordVoiced = false,
+  reactionToOther,
+  voiceGender = "male",
+  glasses = false,
 }) => {
   const isPaper = styleKind === "paper_cutout";
   const isClay = styleKind === "3d_clay";
-  const isInkToon = styleKind === "cartoon_90s" || styleKind === "comic_3d" || styleKind === "rubber_hose";
+  const is90s = styleKind === "cartoon_90s";
+  const isInkToon =
+    is90s || styleKind === "comic_3d" || styleKind === "rubber_hose";
   const outlineStroke = isPaper ? "#fbf7ed" : isInkToon ? "#14110f" : "none";
-  const outlineW = isPaper ? 2.8 : isInkToon ? Math.max(2.5, inkOutlineWidth * 0.75) : 0;
+  const outlineW = isPaper
+    ? 2.8
+    : isInkToon
+    ? Math.max(2.6, inkOutlineWidth * 0.78)
+    : 0;
 
   const isMoving = action === "walking" || action === "running";
   const speed = action === "running" ? 9 : 4.8;
   const stride = isMoving ? Math.sin(timeSec * speed) : 0;
+  const speakBounce = isSpeaking
+    ? Math.sin(timeSec * 5.2) * -3.5
+    : Math.sin(timeSec * 2.1 + facing) * -2;
   const bounce = isMoving
     ? Math.abs(Math.sin(timeSec * speed)) * -8
-    : Math.sin(timeSec * 2.2) * -3;
+    : speakBounce;
 
-  // Subtle cartoon squash-and-stretch elasticity on bounce
-  const stretchY = isInkToon || isClay ? 1 + (Math.abs(bounce) / 28) * 0.04 : 1;
+  // Cartoon / clay squash-and-stretch elasticity on movement or energetic speech
+  const speechElastic = isSpeaking && isWordVoiced ? Math.abs(Math.sin(timeSec * 12)) * 0.025 : 0;
+  const stretchY =
+    isInkToon || isClay
+      ? 1 + (Math.abs(bounce) / 28) * 0.045 + speechElastic
+      : 1 + speechElastic * 0.6;
   const squashX = 2 - stretchY;
 
   const leftLegAngle = stride * 26;
   const rightLegAngle = -stride * 26;
-  const backArmAngle = isMoving ? -stride * 22 : action === "celebrating" ? -125 : -12;
+  const backArmAngle = isMoving
+    ? -stride * 22
+    : action === "celebrating"
+    ? -125
+    : isSpeaking
+    ? -16 - Math.sin(timeSec * 5.4) * 14
+    : -10;
   const frontArmAngle = isMoving
     ? stride * 22
     : action === "celebrating"
     ? -135
     : prop !== "none"
-    ? -48
-    : -18;
+    ? -48 + (isSpeaking ? Math.sin(timeSec * 4.5) * 10 : 0)
+    : isSpeaking
+    ? -38 + Math.sin(timeSec * 6.8) * 18
+    : -16;
 
-  const blink = (timeSec % 3.4) > 3.25;
+  const blink = ((timeSec + (facing < 0 ? 1.5 : 0)) % 3.4) > 3.24;
   const headTilt =
     action === "looking_up"
       ? -12
       : action === "thinking"
       ? 7
-      : Math.sin(timeSec * 1.6) * 2.5;
+      : isSpeaking
+      ? Math.sin(timeSec * 4.2) * 4.5
+      : reactionToOther === "nod"
+      ? Math.sin(timeSec * 4.8) * 6
+      : Math.sin(timeSec * 1.6) * 2.2;
+
+  // Real audio-envelope mouth opening when this character is speaking a word
+  const mouthOpen =
+    isSpeaking && isWordVoiced
+      ? 0.35 + 0.65 * Math.abs(Math.sin(timeSec * 20) * Math.cos(timeSec * 8))
+      : 0;
+
+  const activeScaleMul = isSpeaking ? 1.04 : 0.96;
+  const skinFill = isClay ? `url(#clay-skin-${charUid})` : skinTone;
+  const coatFill = isClay ? `url(#clay-coat-${charUid})` : jacketColor;
 
   return (
     <g
-      transform={`translate(${x}, ${y}) scale(${scale * squashX}, ${scale * stretchY})`}
-      filter={isPaper ? "url(#paper-drop)" : undefined}
+      transform={`translate(${x}, ${y}) scale(${scale * facing * squashX * activeScaleMul}, ${scale * stretchY * activeScaleMul})`}
+      filter={isPaper ? "url(#paper-stage-drop)" : undefined}
+      opacity={isSpeaking ? 1 : 0.94}
     >
-      {/* Dynamic Ground Shadow */}
-      <ellipse cx={0} cy={148} rx={62} ry={14} fill="#020617" opacity={0.5} />
+      {/* Active Speaker Spotlight Ring + Ground Shadow */}
+      {isSpeaking && (
+        <ellipse
+          cx={0}
+          cy={148}
+          rx={78}
+          ry={18}
+          fill={accentColor}
+          opacity={isWordVoiced ? 0.34 : 0.18}
+        />
+      )}
+      <ellipse cx={0} cy={148} rx={62} ry={14} fill="#020617" opacity={0.52} />
+
+      {isClay && (
+        <defs>
+          <radialGradient id={`clay-skin-${charUid}`} cx="36%" cy="32%" r="70%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.45" />
+            <stop offset="28%" stopColor={skinTone} />
+            <stop offset="100%" stopColor="#78350f" />
+          </radialGradient>
+          <radialGradient id={`clay-coat-${charUid}`} cx="32%" cy="28%" r="76%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.32" />
+            <stop offset="32%" stopColor={jacketColor} />
+            <stop offset="100%" stopColor="#0f172a" />
+          </radialGradient>
+        </defs>
+      )}
 
       <g transform={`translate(0, ${bounce})`}>
         {/* Optional Backpack */}
@@ -785,12 +867,12 @@ const StoryCharacter: React.FC<{
             width={18}
             height={68}
             rx={9}
-            fill={jacketColor}
+            fill={coatFill}
             opacity={0.85}
             stroke={outlineStroke}
             strokeWidth={outlineW}
           />
-          <circle cx={0} cy={72} r={9} fill={skinTone} stroke={outlineStroke} strokeWidth={outlineW * 0.7} />
+          <circle cx={0} cy={72} r={9} fill={skinFill} stroke={outlineStroke} strokeWidth={outlineW * 0.7} />
         </g>
 
         {/* Left & Right Articulated Legs */}
@@ -810,14 +892,21 @@ const StoryCharacter: React.FC<{
           width={56}
           height={94}
           rx={isClay ? 24 : 18}
-          fill={jacketColor}
+          fill={coatFill}
           stroke={outlineStroke}
           strokeWidth={outlineW}
         />
+        {/* 90s Cel hard two-tone shadow slice */}
+        {is90s && (
+          <path
+            d="M-28 -14 L-8 -30 L-10 60 L-28 54 Z"
+            fill="#020617"
+            opacity={0.22}
+          />
+        )}
         {isClay && (
           <ellipse cx={-10} cy={-6} rx={10} ry={28} fill="#ffffff" opacity={0.18} />
         )}
-        {/* Jacket Collar & Rim Highlight */}
         <path d="M-12 -32 L0 -12 L12 -32" fill="#0f172a" opacity={0.45} />
         <line x1={0} y1={-12} x2={0} y2={60} stroke="#ffffff" strokeOpacity={0.2} strokeWidth={2} />
 
@@ -834,32 +923,59 @@ const StoryCharacter: React.FC<{
         {/* Head & Expressive Face */}
         <g transform={`translate(0, -68) rotate(${headTilt})`}>
           {/* Neck */}
-          <rect x={-9} y={24} width={18} height={18} rx={6} fill={skinTone} />
+          <rect x={-9} y={24} width={18} height={18} rx={6} fill={skinFill} />
+          {/* Female hair back locks */}
+          {voiceGender === "female" && (
+            <path
+              d="M-30 -6 C-38 14 -36 32 -22 36 L-12 22 Z"
+              fill={hairColor}
+              stroke={outlineStroke}
+              strokeWidth={outlineW * 0.7}
+            />
+          )}
           {/* Head */}
-          <circle cx={0} cy={0} r={30} fill={skinTone} stroke={outlineStroke} strokeWidth={outlineW} />
+          <circle cx={0} cy={0} r={30} fill={skinFill} stroke={outlineStroke} strokeWidth={outlineW} />
           {isClay && (
             <ellipse cx={-11} cy={-12} rx={9} ry={6} fill="#ffffff" opacity={0.24} transform="rotate(-24 -11 -12)" />
           )}
           {/* Hair */}
           <path
-            d="M-31 -4 C-32 -34 32 -34 31 -4 C24 -18 -18 -20 -31 -4 Z"
+            d={
+              voiceGender === "female"
+                ? "M-32 -2 C-32 -36 32 -36 31 -4 C20 -18 -14 -20 -32 -2 Z"
+                : "M-31 -4 C-32 -34 32 -34 31 -4 C24 -18 -18 -20 -31 -4 Z"
+            }
             fill={hairColor}
             stroke={outlineStroke}
             strokeWidth={outlineW * 0.7}
           />
-          {/* Eyes (big white sclera dots in paper/cartoon style, warm eyes otherwise) */}
+          {/* Eyes */}
           {isPaper || isInkToon ? (
             <>
-              <circle cx={10} cy={-2} r={5.5} fill="#ffffff" stroke="#18181b" strokeWidth={1.2} />
-              <circle cx={22} cy={-2} r={5.2} fill="#ffffff" stroke="#18181b" strokeWidth={1.2} />
-              <circle cx={11} cy={-2} r={blink ? 0.8 : 2.6} fill="#0f172a" />
-              <circle cx={23} cy={-2} r={blink ? 0.8 : 2.5} fill="#0f172a" />
+              <circle cx={10} cy={-2} r={5.8} fill="#ffffff" stroke="#18181b" strokeWidth={1.3} />
+              <circle cx={22} cy={-2} r={5.4} fill="#ffffff" stroke="#18181b" strokeWidth={1.3} />
+              <circle cx={11} cy={-2} r={blink ? 0.8 : 2.7} fill="#0f172a" />
+              <circle cx={23} cy={-2} r={blink ? 0.8 : 2.6} fill="#0f172a" />
+              {is90s && !blink && (
+                <>
+                  <circle cx={12.5} cy={-3.5} r={1.1} fill="#ffffff" />
+                  <circle cx={24.5} cy={-3.5} r={1.1} fill="#ffffff" />
+                </>
+              )}
             </>
           ) : (
             <>
               <ellipse cx={10} cy={-2} rx={3.5} ry={blink ? 0.7 : 4.5} fill="#0f172a" />
               <ellipse cx={22} cy={-2} rx={3.2} ry={blink ? 0.7 : 4.5} fill="#0f172a" />
             </>
+          )}
+          {/* Optional Glasses */}
+          {glasses && (
+            <g stroke="#1e293b" strokeWidth={2} fill="none">
+              <rect x={3} y={-9} width={13} height={11} rx={3} />
+              <rect x={17} y={-9} width={12} height={11} rx={3} />
+              <line x1={16} y1={-4} x2={17} y2={-4} />
+            </g>
           )}
           {/* Eyebrows based on expression */}
           <line
@@ -880,9 +996,28 @@ const StoryCharacter: React.FC<{
             strokeWidth={2.5}
             strokeLinecap="round"
           />
-          {/* Mouth */}
-          {isPaper && (expression === "amazed" || expression === "curious") ? (
-            <ellipse cx={16} cy={13} rx={5.5} ry={6.5} fill="#7f1d1d" stroke="#1c1917" strokeWidth={1.2} />
+          {/* Dynamic Lip-Synced Mouth */}
+          {mouthOpen > 0.08 ? (
+            <g>
+              <ellipse
+                cx={16}
+                cy={13}
+                rx={5 + mouthOpen * 2.2}
+                ry={2.2 + mouthOpen * 5.2}
+                fill="#7f1d1d"
+                stroke="#1c1917"
+                strokeWidth={1.2}
+              />
+              <ellipse
+                cx={16}
+                cy={13 + mouthOpen * 2.4}
+                rx={3.2}
+                ry={Math.max(1, mouthOpen * 2)}
+                fill="#fb7185"
+              />
+            </g>
+          ) : isPaper && (expression === "amazed" || expression === "curious") ? (
+            <ellipse cx={16} cy={13} rx={5.2} ry={5.8} fill="#7f1d1d" stroke="#1c1917" strokeWidth={1.2} />
           ) : expression === "amazed" || expression === "relieved" ? (
             <path
               d="M9 11 Q16 18 23 11"
@@ -892,22 +1027,40 @@ const StoryCharacter: React.FC<{
               strokeLinecap="round"
             />
           ) : (
-            <line
-              x1={10}
-              y1={12}
-              x2={21}
-              y2={12}
+            <path
+              d="M10 12 Q16 14 21 12"
               stroke="#7c2d12"
               strokeWidth={2.5}
+              fill="none"
               strokeLinecap="round"
             />
           )}
+
+          {/* Expressive Cartoon Reaction Cue for Listener */}
+          {!isSpeaking &&
+            (reactionToOther === "surprised" ||
+              reactionToOther === "think" ||
+              reactionToOther === "cheer") && (
+              <g transform={`translate(-34, -34) scale(${facing < 0 ? -1 : 1}, 1)`}>
+                <circle cx={0} cy={0} r={14} fill="#ffffff" stroke="#18181b" strokeWidth={2} />
+                <text
+                  x={0}
+                  y={5}
+                  textAnchor="middle"
+                  fontSize={16}
+                  fontWeight={900}
+                  fill={reactionToOther === "surprised" ? "#e11d48" : "#0284c7"}
+                >
+                  {reactionToOther === "surprised" ? "!" : reactionToOther === "think" ? "?" : "★"}
+                </text>
+              </g>
+            )}
         </g>
 
         {/* Front Arm + Topic Prop */}
         <g transform={`translate(14, -18) rotate(${frontArmAngle})`}>
-          <rect x={-9} y={0} width={18} height={66} rx={9} fill={jacketColor} stroke={outlineStroke} strokeWidth={outlineW} />
-          <circle cx={0} cy={70} r={9} fill={skinTone} stroke={outlineStroke} strokeWidth={outlineW * 0.7} />
+          <rect x={-9} y={0} width={18} height={66} rx={9} fill={coatFill} stroke={outlineStroke} strokeWidth={outlineW} />
+          <circle cx={0} cy={70} r={9} fill={skinFill} stroke={outlineStroke} strokeWidth={outlineW * 0.7} />
           <TopicProp prop={prop} x={6} y={64} timeSec={timeSec} accent={accentColor} />
         </g>
       </g>
@@ -1021,6 +1174,11 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
   keyPointValue,
   sceneIndex = 0,
   styleProfile,
+  characters,
+  charactersInScene,
+  dialogue,
+  hasActiveWord = false,
+  activeSpeakerId,
   accentColor,
   timeSec,
   sceneTimeSec,
@@ -1038,6 +1196,32 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
     : sceneTimeSec;
 
   const progress = Math.min(1, Math.max(0, animSceneTimeSec / Math.max(1, sceneDurationSec)));
+
+  // Active dialogue turn for reactive visuals & speaker focus
+  const activeTurn =
+    dialogue?.find(
+      (d) =>
+        typeof d.startSec === "number" &&
+        typeof d.endSec === "number" &&
+        timeSec >= d.startSec - 0.05 &&
+        timeSec <= d.endSec + 0.08
+    ) ?? dialogue?.[0];
+  const resolvedSpeakerId = activeSpeakerId || activeTurn?.speakerId || characters?.[0]?.id;
+
+  const visibleCast: StoryCharacterDef[] = (() => {
+    if (!characters || characters.length === 0) return [];
+    if (charactersInScene && charactersInScene.length > 0) {
+      const filtered = characters.filter((c) => charactersInScene.includes(c.id));
+      if (filtered.length > 0) return filtered.slice(0, 2);
+    }
+    return characters.slice(0, 2);
+  })();
+  const isDuoStage = visibleCast.length >= 2;
+  const speakerPanBias = isDuoStage
+    ? resolvedSpeakerId === visibleCast[0].id
+      ? 22
+      : -22
+    : 0;
 
   // Snappy Instagram-style cut-in zoom, whip entrance & blur/brightness settle on every transition
   const punchStrength = styleProfile?.motion.cameraPunch ?? 0.11;
@@ -1074,9 +1258,9 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
   const isBrollActive = Boolean(brollMediaUrl);
   const isVideoBroll = Boolean(brollMediaUrl && /\.mp4(\?|$)/i.test(brollMediaUrl));
 
-  // Dynamic 2.5D Camera Choreography (deep parallax for still AI artwork, clean pan for stock MP4)
+  // Dynamic 2.5D Camera Choreography + reactive speaker pan bias
   let camScale = isBrollActive && !isVideoBroll ? 1.14 : 1.04;
-  let camTx = cutWhipTx;
+  let camTx = cutWhipTx + speakerPanBias * 0.6;
   let camTy = 0;
   let camRx = 0;
   let camRy = 0;
@@ -1232,7 +1416,7 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
               />
             )}
 
-            {/* Subtle depth editorial stamp layered behind foreground character (AutoClip keyword_pop style) */}
+            {/* Subtle depth editorial stamp layered behind foreground characters (AutoClip keyword_pop style) */}
             {depthText && styleKind !== "paper_cutout" ? (
               <text
                 x={width * 0.5}
@@ -1247,25 +1431,90 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
                 {depthText.slice(0, 14)}
               </text>
             ) : null}
-
-            <StoryCharacter
-              action={visuals.characterAction}
-              expression={visuals.characterExpression}
-              prop={visuals.prop}
-              jacketColor={visuals.jacketColor || "#0284c7"}
-              hairColor={visuals.hairColor || "#1e293b"}
-              skinTone={visuals.skinTone || "#f1c27d"}
-              accentColor={accentColor}
-              styleKind={styleKind}
-              inkOutlineWidth={styleProfile?.visualTreatment.inkOutlineWidth ?? 0}
-              timeSec={animTimeSec}
-              x={charX}
-              y={charY}
-              scale={charScale}
-            />
           </svg>
         )}
       </div>
+
+      {/* Reactive Styled Character Cast Stage OVER Pollinations / Procedural Background */}
+      <svg
+        width="100%"
+        height="100%"
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="xMidYMid slice"
+        style={{
+          position: "absolute",
+          inset: 0,
+          pointerEvents: "none",
+          transform: `translate3d(${(camTx * 0.42).toFixed(1)}px, ${(camTy * 0.3).toFixed(1)}px, 0)`,
+        }}
+      >
+        <defs>
+          <filter id="paper-stage-drop" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="4" dy="10" stdDeviation="6" floodColor="#1c1917" floodOpacity="0.45" />
+          </filter>
+        </defs>
+
+        {isDuoStage ? (
+          visibleCast.map((actor, idx) => {
+            const isLeft = idx === 0;
+            const isActorSpeaking = resolvedSpeakerId === actor.id;
+            const actorX = width * (isLeft ? (isVertical ? 0.3 : 0.34) : isVertical ? 0.7 : 0.66);
+            const actorY = isVertical ? height * 0.64 : height * 0.61;
+            const actorScale = isVertical ? 1.8 : 1.38;
+            return (
+              <StoryCharacter
+                key={actor.id}
+                charUid={`s${sceneIndex}-${actor.id}`}
+                action={isActorSpeaking && activeTurn ? activeTurn.action : "holding_prop"}
+                expression={
+                  isActorSpeaking && activeTurn
+                    ? activeTurn.emotion
+                    : visuals.characterExpression
+                }
+                prop={isActorSpeaking ? visuals.prop : "none"}
+                jacketColor={actor.jacketColor}
+                hairColor={actor.hairColor}
+                skinTone={actor.skinTone}
+                accentColor={accentColor}
+                styleKind={styleKind}
+                inkOutlineWidth={styleProfile?.visualTreatment.inkOutlineWidth ?? 0}
+                timeSec={animTimeSec}
+                x={actorX}
+                y={actorY}
+                scale={actorScale}
+                facing={isLeft ? 1 : -1}
+                isSpeaking={isActorSpeaking}
+                isWordVoiced={hasActiveWord}
+                reactionToOther={!isActorSpeaking ? activeTurn?.reactionToOther : undefined}
+                voiceGender={actor.voiceGender}
+                glasses={actor.glasses}
+              />
+            );
+          })
+        ) : (
+          <StoryCharacter
+            charUid={`s${sceneIndex}-solo`}
+            action={activeTurn?.action ?? visuals.characterAction}
+            expression={activeTurn?.emotion ?? visuals.characterExpression}
+            prop={visuals.prop}
+            jacketColor={visibleCast[0]?.jacketColor || visuals.jacketColor || "#0284c7"}
+            hairColor={visibleCast[0]?.hairColor || visuals.hairColor || "#1e293b"}
+            skinTone={visibleCast[0]?.skinTone || visuals.skinTone || "#f1c27d"}
+            accentColor={accentColor}
+            styleKind={styleKind}
+            inkOutlineWidth={styleProfile?.visualTreatment.inkOutlineWidth ?? 0}
+            timeSec={animTimeSec}
+            x={charX}
+            y={isVertical ? height * 0.63 : height * 0.6}
+            scale={charScale * 0.9}
+            facing={1}
+            isSpeaking={true}
+            isWordVoiced={hasActiveWord}
+            voiceGender={visibleCast[0]?.voiceGender}
+            glasses={visibleCast[0]?.glasses}
+          />
+        )}
+      </svg>
 
       {/* Shared animated atmosphere layer OVER both Pollinations AI art and vector dioramas */}
       <svg

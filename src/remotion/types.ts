@@ -1,8 +1,8 @@
 import type {
   AnimationStyleId,
   CaptionWord,
-  ColorGradePreset,
   StoryboardScene,
+  StoryCharacterDef,
   StyleProfile,
 } from "../lib/types";
 
@@ -12,11 +12,11 @@ export interface AutopremiereVideoProps extends Record<string, unknown> {
   hookSubtitle: string;
   lowerThirdTitle: string;
   lowerThirdSubtitle: string;
+  characters?: StoryCharacterDef[];
   scenes: StoryboardScene[];
   captions: CaptionWord[];
   captionsEnabled: boolean;
   captionStyle: "bold_pop" | "neon_pill" | "minimal_clean" | "torn_paper" | "comic_outline";
-  colorGrade: ColorGradePreset;
   animationStyle?: AnimationStyleId;
   styleProfile?: StyleProfile | null;
   audioSrc?: string;
@@ -97,7 +97,6 @@ export const DEFAULT_VIDEO_PROPS: AutopremiereVideoProps = {
   ],
   captionsEnabled: true,
   captionStyle: "bold_pop",
-  colorGrade: "cinematic_warm",
   durationInFrames: 240,
   width: 1080,
   height: 1920,
