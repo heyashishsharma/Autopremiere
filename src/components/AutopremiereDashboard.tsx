@@ -15,10 +15,12 @@ import {
   ExternalLink,
   Film,
   Flame,
+  FolderOpen,
   KeyRound,
   Layers,
   Loader2,
   Music,
+  Palette,
   Play,
   Plus,
   RefreshCw,
@@ -31,13 +33,16 @@ import {
   Terminal,
   Trash2,
   Video,
+  Volume2,
   Wand2,
 } from "lucide-react";
 import { Button, Card, StageBadge, cn, formatBytes } from "./ui";
 import { LiveRemotionPreview } from "./LiveRemotionPreview";
 import type {
+  AnimationStyleId,
   AspectFormat,
   AutoPilotState,
+  CaptionStyleVariant,
   ColorGradePreset,
   EngineDiagnostic,
   EnvConfigEntry,
@@ -46,15 +51,17 @@ import type {
   MusicMood,
   PublishingRecord,
   QualityPreset,
+  ReferenceVideoBreakdown,
   RssTopicItem,
   ScheduledPost,
   SocialPlatform,
+  StyleProfile,
   TimelineOverrides,
   VideoJob,
   VideoLanguage,
 } from "@/lib/types";
 
-type NavTab = "overview" | "create" | "timeline" | "publishing" | "settings";
+type NavTab = "overview" | "create" | "styles" | "timeline" | "publishing" | "settings";
 
 const PIPELINE_STAGES: JobStage[] = [
   "GENERATING",
@@ -96,6 +103,11 @@ export function AutopremiereDashboard() {
   const [formatInput, setFormatInput] = useState<AspectFormat>("9:16");
   const [languageInput, setLanguageInput] = useState<VideoLanguage>("en");
   const [durationSecInput, setDurationSecInput] = useState<number>(30);
+  const [animationStyleInput, setAnimationStyleInput] =
+    useState<AnimationStyleId>("auto_story");
+  const [styleProfileIdInput, setStyleProfileIdInput] = useState<string | null>(
+    null
+  );
   const [musicMoodInput, setMusicMoodInput] = useState<MusicMood>("energetic");
   const [colorGradeInput, setColorGradeInput] =
     useState<ColorGradePreset>("cinematic_warm");
@@ -107,6 +119,19 @@ export function AutopremiereDashboard() {
   ]);
   const [runAutopilotInput, setRunAutopilotInput] = useState(true);
   const [creatingJob, setCreatingJob] = useState(false);
+
+  // Reference Style Lab state
+  const [builtinStyles, setBuiltinStyles] = useState<StyleProfile[]>([]);
+  const [customStyles, setCustomStyles] = useState<StyleProfile[]>([]);
+  const [refFolderInput, setRefFolderInput] = useState("reference videos");
+  const [analyzingStyles, setAnalyzingStyles] = useState(false);
+  const [lastBreakdowns, setLastBreakdowns] = useState<ReferenceVideoBreakdown[]>(
+    []
+  );
+  const [analysisNotes, setAnalysisNotes] = useState<string[]>([]);
+  const [analysisUsedVision, setAnalysisUsedVision] = useState<boolean | null>(
+    null
+  );
 
   // Studio (Timeline & Preview) state
   const [previewMode, setPreviewMode] = useState<
@@ -172,6 +197,25 @@ export function AutopremiereDashboard() {
     }
   }, []);
 
+  const refreshStyles = useCallback(async () => {
+    try {
+      const res = await fetch("/api/styles", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      setBuiltinStyles(data.presets ?? []);
+      const customs = (data.customProfiles ?? []) as StyleProfile[];
+      setCustomStyles(customs);
+      if (customs.length > 0 && lastBreakdowns.length === 0) {
+        const latestWithVideos = customs.find((c) => (c.videos?.length ?? 0) > 0);
+        if (latestWithVideos?.videos) {
+          setLastBreakdowns(latestWithVideos.videos);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [lastBreakdowns.length]);
+
   const refreshSettings = useCallback(async () => {
     try {
       const res = await fetch("/api/settings", { cache: "no-store" });
@@ -193,12 +237,13 @@ export function AutopremiereDashboard() {
     void refreshCore();
     void refreshPublishing();
     void refreshSettings();
+    void refreshStyles();
     const timer = setInterval(() => {
       void refreshCore();
       void refreshPublishing();
     }, 2500);
     return () => clearInterval(timer);
-  }, [refreshCore, refreshPublishing, refreshSettings]);
+  }, [refreshCore, refreshPublishing, refreshSettings, refreshStyles]);
 
   const selectedJob = useMemo(
     () => jobs.find((j) => j.id === selectedJobId) ?? jobs[0] ?? null,
@@ -225,7 +270,14 @@ export function AutopremiereDashboard() {
       musicVolume: selectedJob.overrides.musicVolume ?? 0.25,
       duckingRatio: selectedJob.overrides.duckingRatio ?? 0.75,
       colorGrade: selectedJob.overrides.colorGrade ?? selectedJob.colorGrade,
-      captionStyle: selectedJob.overrides.captionStyle ?? "bold_pop",
+      captionStyle:
+        selectedJob.overrides.captionStyle ??
+        selectedJob.styleProfile?.typography.captionVariant ??
+        "bold_pop",
+      animationStyle:
+        selectedJob.overrides.animationStyle ??
+        selectedJob.animationStyle ??
+        "auto_story",
       captionsEnabled: selectedJob.overrides.captionsEnabled !== false,
       quality: selectedJob.overrides.quality ?? selectedJob.quality,
     });
@@ -286,6 +338,55 @@ export function AutopremiereDashboard() {
     }
   }
 
+  async function handleAnalyzeReferenceFolder() {
+    setAnalyzingStyles(true);
+    setAnalysisNotes([]);
+    try {
+      const res = await fetch("/api/styles/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          folderPath: refFolderInput.trim() || "reference videos",
+          useVision: true,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data.error || "Reference analysis failed");
+        return;
+      }
+      setLastBreakdowns(data.breakdowns ?? []);
+      setCustomStyles(data.customProfiles ?? []);
+      setAnalysisNotes(data.warnings ?? []);
+      setAnalysisUsedVision(Boolean(data.usedVision));
+      notify(
+        `Analyzed ${data.breakdowns?.length ?? 0} reference video(s) & saved style profiles.`
+      );
+    } finally {
+      setAnalyzingStyles(false);
+    }
+  }
+
+  function handleSelectStyleProfile(profile: StyleProfile) {
+    setAnimationStyleInput(profile.styleKind);
+    setStyleProfileIdInput(profile.isBuiltin ? null : profile.id);
+    setMusicMoodInput(profile.audioProfile.musicMood);
+    notify(`Applied "${profile.name}" to new video builder.`);
+  }
+
+  async function handleDeleteCustomStyle(id: string) {
+    const res = await fetch(`/api/styles?id=${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      await refreshStyles();
+      if (styleProfileIdInput === id) {
+        setStyleProfileIdInput(null);
+      }
+      notify("Custom style profile removed.");
+    }
+  }
+
   async function handleCreateJob(e: React.FormEvent) {
     e.preventDefault();
     if (!topicInput.trim()) return;
@@ -302,6 +403,8 @@ export function AutopremiereDashboard() {
           format: formatInput,
           language: languageInput,
           targetDurationSec: Math.min(60, Math.max(10, durationSecInput)),
+          animationStyle: animationStyleInput,
+          styleProfileId: styleProfileIdInput,
           targetPlatforms: platformsInput,
           quality: qualityInput,
           musicMood: musicMoodInput,
@@ -473,6 +576,7 @@ export function AutopremiereDashboard() {
             {[
               { id: "overview" as const, label: "Overview", icon: Layers },
               { id: "create" as const, label: "Create", icon: Plus },
+              { id: "styles" as const, label: "Reference Lab", icon: Palette },
               { id: "timeline" as const, label: "Studio", icon: Scissors },
               { id: "publishing" as const, label: "Publish", icon: Send },
               { id: "settings" as const, label: "Settings", icon: Settings },
@@ -1086,6 +1190,64 @@ export function AutopremiereDashboard() {
                   </div>
                 </div>
 
+                {/* Visual Animation Style Selector */}
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Visual Animation Style
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("styles")}
+                      className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 cursor-pointer"
+                    >
+                      Analyze Reference Folder →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {[...builtinStyles, ...customStyles.slice(0, 6)].map((st) => {
+                      const isSelected = st.isBuiltin
+                        ? animationStyleInput === st.styleKind && !styleProfileIdInput
+                        : styleProfileIdInput === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => handleSelectStyleProfile(st)}
+                          className={cn(
+                            "rounded-xl border p-3 text-left transition-all cursor-pointer",
+                            isSelected
+                              ? "border-indigo-600 bg-indigo-50/75 ring-2 ring-indigo-500/15"
+                              : "border-slate-200 bg-white hover:border-slate-300"
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-bold text-slate-900">
+                              {st.name}
+                            </span>
+                            <span className="flex shrink-0 items-center gap-1">
+                              {[
+                                st.palette.skyTop,
+                                st.palette.ground,
+                                st.palette.accent,
+                              ].map((hex, i) => (
+                                <span
+                                  key={i}
+                                  className="h-2.5 w-2.5 rounded-full border border-slate-300/60"
+                                  style={{ backgroundColor: hex }}
+                                />
+                              ))}
+                            </span>
+                          </div>
+                          <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">
+                            {st.tagline}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Audio, Grade, Quality */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div>
@@ -1450,6 +1612,38 @@ export function AutopremiereDashboard() {
                         <div className="grid grid-cols-2 gap-3">
                           <div>
                             <label className="mb-1.5 block text-xs font-medium text-slate-600">
+                              <Palette className="mr-1 inline h-3 w-3" />
+                              Animation Style
+                            </label>
+                            <select
+                              value={draftOverrides.animationStyle ?? "auto_story"}
+                              onChange={(e) => {
+                                const nextStyle = e.target.value as AnimationStyleId;
+                                const matchPreset = builtinStyles.find(
+                                  (s) => s.styleKind === nextStyle
+                                );
+                                setDraftOverrides((p) => ({
+                                  ...p,
+                                  animationStyle: nextStyle,
+                                  styleProfile: matchPreset ?? null,
+                                  captionStyle:
+                                    matchPreset?.typography.captionVariant ??
+                                    p.captionStyle,
+                                }));
+                              }}
+                              className={SELECT_CLASS}
+                            >
+                              <option value="auto_story">Instagram Story Reel</option>
+                              <option value="paper_cutout">Paper-Cut Moral Story</option>
+                              <option value="3d_clay">3D Clay Stop-Motion</option>
+                              <option value="cartoon_90s">90s Retro Cartoon</option>
+                              <option value="comic_3d">Comic Book 3D Pop</option>
+                              <option value="rubber_hose">1930s Rubber Hose</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="mb-1.5 block text-xs font-medium text-slate-600">
                               <Music className="mr-1 inline h-3 w-3" />
                               Music Mood
                             </label>
@@ -1504,21 +1698,21 @@ export function AutopremiereDashboard() {
                               onChange={(e) =>
                                 setDraftOverrides((p) => ({
                                   ...p,
-                                  captionStyle: e.target.value as
-                                    | "bold_pop"
-                                    | "neon_pill"
-                                    | "minimal_clean",
+                                  captionStyle: e.target
+                                    .value as CaptionStyleVariant,
                                 }))
                               }
                               className={SELECT_CLASS}
                             >
                               <option value="bold_pop">Bold Pop</option>
+                              <option value="torn_paper">Torn Paper Strip</option>
+                              <option value="comic_outline">Comic Outline</option>
                               <option value="neon_pill">Neon Pill</option>
                               <option value="minimal_clean">Minimal Clean</option>
                             </select>
                           </div>
 
-                          <div>
+                          <div className="col-span-2">
                             <label className="mb-1.5 block text-xs font-medium text-slate-600">
                               Export Quality
                             </label>
@@ -1653,6 +1847,234 @@ export function AutopremiereDashboard() {
               </div>
             </div>
           )
+        ) : null}
+
+        {/* REFERENCE LAB & STYLE PROFILES TAB */}
+        {activeTab === "styles" ? (
+          <div className="space-y-8">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900">
+                  Reference Video Analyzer & Animation Styles
+                </h1>
+                <p className="mt-1 text-sm text-slate-500">
+                  Scan your reference video folder to inspect visual medium (Paper Art, 3D Clay, 90s Cartoon), cut cadence, motion feel, and LUFS audio balance.
+                </p>
+              </div>
+            </div>
+
+            <Card className="p-6 space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="flex-1">
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Reference Folder Path
+                  </label>
+                  <div className="relative">
+                    <FolderOpen className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                    <input
+                      value={refFolderInput}
+                      onChange={(e) => setRefFolderInput(e.target.value)}
+                      placeholder="reference videos"
+                      className={cn(INPUT_CLASS, "pl-10 font-mono text-xs")}
+                    />
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="lg"
+                  disabled={analyzingStyles}
+                  onClick={handleAnalyzeReferenceFolder}
+                >
+                  {analyzingStyles ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4" />
+                  )}
+                  {analyzingStyles
+                    ? "Analyzing Visuals, Audio & Motion..."
+                    : "Analyze Reference Folder"}
+                </Button>
+              </div>
+
+              {analysisUsedVision !== null ? (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                  <span className="rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 font-semibold text-indigo-700">
+                    {analysisUsedVision
+                      ? "Gemini Vision + FFmpeg Cut/LUFS Engine"
+                      : "FFmpeg Telemetry + Local Heuristic Engine"}
+                  </span>
+                  {analysisNotes.map((n, idx) => (
+                    <span key={idx} className="text-amber-700">
+                      {n}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </Card>
+
+            {/* Per-Video Multimodal Breakdown */}
+            {lastBreakdowns.length > 0 ? (
+              <div className="space-y-4">
+                <h2 className="font-display text-lg font-bold text-slate-900">
+                  Reference Video Breakdown ({lastBreakdowns.length})
+                </h2>
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                  {lastBreakdowns.map((vid, idx) => (
+                    <Card key={`${vid.fileName}-${idx}`} className="overflow-hidden">
+                      <div className="grid grid-cols-1 sm:grid-cols-12">
+                        {vid.previewImageRel ? (
+                          <div className="sm:col-span-4 bg-slate-950 flex items-center justify-center p-2">
+                            <img
+                              src={`/api/storage/${vid.previewImageRel}`}
+                              alt={vid.mediumLabel}
+                              className="max-h-60 w-full rounded-lg object-contain"
+                            />
+                          </div>
+                        ) : null}
+                        <div
+                          className={cn(
+                            "p-5 space-y-3",
+                            vid.previewImageRel ? "sm:col-span-8" : "sm:col-span-12"
+                          )}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
+                                <Palette className="h-3 w-3" />
+                                {vid.mediumLabel}
+                              </span>
+                              <h3 className="mt-1.5 text-sm font-bold text-slate-900 line-clamp-1">
+                                {vid.fileName}
+                              </h3>
+                            </div>
+                            <div className="flex items-center gap-1">
+                              {vid.dominantColors.map((hex, cIdx) => (
+                                <span
+                                  key={cIdx}
+                                  title={hex}
+                                  className="h-4 w-4 rounded-full border border-slate-300"
+                                  style={{ backgroundColor: hex }}
+                                />
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2 font-mono text-[11px] text-slate-600">
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5">
+                              {vid.width}×{vid.height} · {vid.fps}fps
+                            </span>
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5">
+                              {vid.durationSec}s · {vid.cutCount} cuts (avg {vid.avgShotSec}s)
+                            </span>
+                            <span className="rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5">
+                              <Volume2 className="mr-1 inline h-3 w-3" />
+                              {vid.loudnessLufs} LUFS
+                            </span>
+                          </div>
+
+                          <div className="space-y-1.5 text-xs text-slate-600">
+                            <div>
+                              <strong className="text-slate-800">Visual Style:</strong>{" "}
+                              {vid.visualSummary}
+                            </div>
+                            <div>
+                              <strong className="text-slate-800">Motion & Cuts:</strong>{" "}
+                              {vid.motionSummary}
+                            </div>
+                            <div>
+                              <strong className="text-slate-800">Audio:</strong>{" "}
+                              {vid.audioSummary}
+                            </div>
+                            <div>
+                              <strong className="text-slate-800">Captions:</strong>{" "}
+                              {vid.captionStyleDetected}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            {/* Extracted + Built-in Style Presets */}
+            <div className="space-y-4">
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Ready-to-Render Animation Style Presets
+              </h2>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {[...customStyles, ...builtinStyles].map((st) => (
+                  <Card key={st.id} className="p-5 flex flex-col justify-between gap-4">
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-slate-600">
+                          {st.isBuiltin ? "Built-In Style" : "Extracted Reference"}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {[
+                            st.palette.skyTop,
+                            st.palette.skyMid,
+                            st.palette.ground,
+                            st.palette.accent,
+                            st.palette.highlightWord,
+                          ].map((hex, i) => (
+                            <span
+                              key={i}
+                              className="h-3.5 w-3.5 rounded-full border border-slate-300"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                      <h3 className="font-display text-base font-bold text-slate-900">
+                        {st.name}
+                      </h3>
+                      <p className="text-xs text-slate-500">{st.tagline}</p>
+                      <div className="flex flex-wrap gap-1.5 font-mono text-[11px] text-slate-600">
+                        <span className="rounded bg-slate-100 px-2 py-0.5">
+                          {st.motion.steppedMotion
+                            ? `Stepped ${st.motion.cadenceFps}fps`
+                            : `${st.motion.cadenceFps}fps Smooth`}
+                        </span>
+                        <span className="rounded bg-slate-100 px-2 py-0.5">
+                          {st.typography.captionVariant.replace("_", " ")}
+                        </span>
+                        <span className="rounded bg-slate-100 px-2 py-0.5">
+                          {st.audioProfile.targetLufs} LUFS
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="flex-1"
+                        onClick={() => {
+                          handleSelectStyleProfile(st);
+                          setActiveTab("create");
+                        }}
+                      >
+                        Use Style in Create
+                      </Button>
+                      {!st.isBuiltin ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleDeleteCustomStyle(st.id)}
+                          title="Delete saved reference profile"
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                        </Button>
+                      ) : null}
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          </div>
         ) : null}
 
         {/* PUBLISHING & SCHEDULER TAB */}

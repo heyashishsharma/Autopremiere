@@ -12,6 +12,92 @@ export type JobStage =
 export type AspectFormat = "9:16" | "16:9" | "both";
 export type VideoLanguage = "en" | "hi";
 export type QualityPreset = "draft" | "standard" | "high";
+export type AnimationStyleId =
+  | "auto_story"
+  | "paper_cutout"
+  | "3d_clay"
+  | "cartoon_90s"
+  | "comic_3d"
+  | "rubber_hose"
+  | "custom_reference";
+
+export type CaptionStyleVariant =
+  | "torn_paper"
+  | "bold_pop"
+  | "neon_pill"
+  | "minimal_clean"
+  | "comic_outline";
+
+export interface ReferenceVideoBreakdown {
+  fileName: string;
+  relativePath: string;
+  durationSec: number;
+  width: number;
+  height: number;
+  fps: number;
+  cutCount: number;
+  avgShotSec: number;
+  loudnessLufs: number;
+  loudnessRangeLu: number;
+  previewImageRel?: string;
+  detectedStyle: AnimationStyleId;
+  mediumLabel: string;
+  visualSummary: string;
+  motionSummary: string;
+  audioSummary: string;
+  captionStyleDetected: string;
+  dominantColors: string[];
+}
+
+export interface StyleProfile {
+  id: string;
+  name: string;
+  tagline: string;
+  styleKind: AnimationStyleId;
+  sourceFolder?: string | null;
+  isBuiltin?: boolean;
+  analyzedAt: string;
+  palette: {
+    skyTop: string;
+    skyMid: string;
+    horizon: string;
+    ground: string;
+    ink: string;
+    surface: string;
+    accent: string;
+    highlightWord: string;
+  };
+  motion: {
+    cadenceFps: number;
+    steppedMotion: boolean;
+    cutCadenceSec: number;
+    transitionKind: "flash_cut" | "paper_flip" | "wipe_slide" | "dissolve";
+    cameraPunch: number;
+  };
+  typography: {
+    captionVariant: CaptionStyleVariant;
+    primaryColor: string;
+    highlightColor: string;
+    cardBgColor: string;
+  };
+  visualTreatment: {
+    paperGrain: number;
+    dropShadowDepth: number;
+    inkOutlineWidth: number;
+    halftoneDots: boolean;
+    crtScanlines: boolean;
+    sepiaTone: number;
+    softClayShading: boolean;
+    rimLightColor: string;
+  };
+  audioProfile: {
+    targetLufs: number;
+    pacingNotes: string;
+    musicMood: MusicMood;
+  };
+  promptDirective: string;
+  videos?: ReferenceVideoBreakdown[];
+}
 export type ColorGradePreset =
   | "cinematic_warm"
   | "neutral_punch"
@@ -108,6 +194,7 @@ export interface StoryboardScene {
   title: string;
   narration: string;
   visualPrompt: string;
+  searchKeywords?: string;
   keyPointLabel?: string;
   keyPointValue?: string;
   accentColor: string;
@@ -159,10 +246,12 @@ export interface TimelineOverrides {
   musicVolume?: number;
   duckingRatio?: number;
   colorGrade?: ColorGradePreset;
-  captionStyle?: "bold_pop" | "neon_pill" | "minimal_clean";
+  captionStyle?: "bold_pop" | "neon_pill" | "minimal_clean" | "torn_paper" | "comic_outline";
   captionsEnabled?: boolean;
   customCaptions?: CaptionWord[];
   quality?: QualityPreset;
+  animationStyle?: AnimationStyleId;
+  styleProfile?: StyleProfile | null;
 }
 
 export interface VideoMetadata {
@@ -213,6 +302,9 @@ export interface VideoJob {
   format: AspectFormat;
   language: VideoLanguage;
   targetDurationSec: number;
+  animationStyle: AnimationStyleId;
+  styleProfileId?: string | null;
+  styleProfile?: StyleProfile | null;
   targetPlatforms: SocialPlatform[];
   quality: QualityPreset;
   musicMood: MusicMood;

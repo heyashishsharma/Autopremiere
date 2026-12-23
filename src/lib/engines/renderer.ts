@@ -7,14 +7,17 @@ import { resolveChromePath, resolveFfmpegPath, resolveFfprobePath } from "../bin
 import { getStorageRoot, resolveStoragePath } from "../storage";
 import type { AutopremiereVideoProps } from "../../remotion/types";
 import type {
+  AnimationStyleId,
   AspectFormat,
   ColorGradePreset,
   EditDecisionList,
   QualityPreset,
   RenderArtifact,
+  StyleProfile,
   TimelineOverrides,
   VideoScript,
 } from "../types";
+import { resolveEffectiveStyleProfile } from "./style-presets";
 
 const execFileAsync = promisify(execFile);
 
@@ -270,6 +273,8 @@ export async function renderJobComposition(params: {
   overrides: TimelineOverrides;
   quality: QualityPreset;
   colorGrade: ColorGradePreset;
+  animationStyle?: AnimationStyleId;
+  styleProfile?: StyleProfile | null;
   mixedAudioPath: string;
   editDir: string;
   renderDir: string;
@@ -282,11 +287,22 @@ export async function renderJobComposition(params: {
     overrides,
     quality,
     colorGrade,
+    animationStyle,
+    styleProfile,
     mixedAudioPath,
     editDir,
     renderDir,
     onProgress,
   } = params;
+
+  const effectiveStyle = resolveEffectiveStyleProfile(
+    overrides.animationStyle ?? animationStyle,
+    overrides.styleProfile ?? styleProfile
+  );
+  const resolvedCaptionStyle =
+    overrides.captionStyle ||
+    effectiveStyle.typography.captionVariant ||
+    "bold_pop";
 
   fs.mkdirSync(renderDir, { recursive: true });
   const isVertical = format === "9:16";
@@ -313,8 +329,10 @@ export async function renderJobComposition(params: {
     scenes: script.scenes,
     captions,
     captionsEnabled: overrides.captionsEnabled !== false,
-    captionStyle: overrides.captionStyle || "bold_pop",
+    captionStyle: resolvedCaptionStyle,
     colorGrade: overrides.colorGrade || colorGrade,
+    animationStyle: effectiveStyle.styleKind,
+    styleProfile: effectiveStyle,
     durationInFrames,
     width,
     height,
@@ -532,6 +550,8 @@ export async function renderRequestedFormats(params: {
   overrides: TimelineOverrides;
   quality: QualityPreset;
   colorGrade: ColorGradePreset;
+  animationStyle?: AnimationStyleId;
+  styleProfile?: StyleProfile | null;
   mixedAudioPath: string;
   editDir: string;
   renderDir: string;

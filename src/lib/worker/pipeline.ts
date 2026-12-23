@@ -25,6 +25,7 @@ import {
   dispatchDueScheduledPosts,
   publishJobToPlatforms,
 } from "../engines/publisher";
+import { resolveEffectiveStyleProfile } from "../engines/style-presets";
 import type { PublishMode, SocialPlatform, TimelineOverrides } from "../types";
 
 declare global {
@@ -60,10 +61,16 @@ export async function processVideoJob(jobId: string): Promise<void> {
       `Generating script & storyboard for "${job.topic}"...`
     );
 
+    const resolvedStyle = resolveEffectiveStyleProfile(
+      job.animationStyle,
+      job.styleProfile
+    );
+
     const { script, metadata, provider, warnings: scriptWarnings } =
       await generateScriptAndMetadata(job.topic, {
         targetDurationSec: job.targetDurationSec,
         language: job.language,
+        styleProfile: resolvedStyle,
       });
     updateJob(jobId, { script, metadata, progress: 22 });
     for (const w of scriptWarnings) {
@@ -87,9 +94,19 @@ export async function processVideoJob(jobId: string): Promise<void> {
       script,
       format: job.format,
       mediaDir: ws.mediaDir,
+      animationStyle: resolvedStyle.styleKind,
+      styleProfile: resolvedStyle,
     });
     for (const w of mediaRes.warnings) {
       appendJobLog(jobId, "GENERATING", "warn", w);
+    }
+    if (mediaRes.resolvedSources.length > 0) {
+      appendJobLog(
+        jobId,
+        "GENERATING",
+        "info",
+        `Internet visuals resolved: ${mediaRes.resolvedSources.join(" | ")}`
+      );
     }
     if (mediaRes.fetchedCount > 0) {
       updateJob(jobId, { script });
@@ -97,7 +114,14 @@ export async function processVideoJob(jobId: string): Promise<void> {
         jobId,
         "GENERATING",
         "info",
-        `Resolved ${mediaRes.fetchedCount} scene B-roll asset(s) into local job media.`
+        `Resolved ${mediaRes.fetchedCount}/${script.scenes.length} scene media asset(s) from internet.`
+      );
+    } else {
+      appendJobLog(
+        jobId,
+        "GENERATING",
+        "warn",
+        "Internet visual fetch returned 0 assets (offline or blocked); falling back to stylized vector scenes."
       );
     }
 
@@ -209,6 +233,8 @@ export async function processVideoJob(jobId: string): Promise<void> {
       overrides: job.overrides,
       quality: job.overrides.quality || job.quality,
       colorGrade: job.overrides.colorGrade || job.colorGrade,
+      animationStyle: job.overrides.animationStyle || job.animationStyle,
+      styleProfile: job.overrides.styleProfile ?? resolvedStyle,
       mixedAudioPath: editResult.mixedAudioPath,
       editDir: ws.editDir,
       renderDir: ws.renderDir,
@@ -389,6 +415,8 @@ export async function reRenderWithOverrides(
       overrides: mergedOverrides,
       quality: mergedOverrides.quality ?? job.quality,
       colorGrade: mergedOverrides.colorGrade ?? job.colorGrade,
+      animationStyle: mergedOverrides.animationStyle ?? job.animationStyle,
+      styleProfile: mergedOverrides.styleProfile ?? job.styleProfile,
       mixedAudioPath: editResult.mixedAudioPath,
       editDir: ws.editDir,
       renderDir: ws.renderDir,

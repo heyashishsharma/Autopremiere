@@ -2,35 +2,115 @@ import fs from "node:fs";
 import path from "node:path";
 import { getEnvValue } from "../env";
 import { toStorageRelative } from "../storage";
-import type { AspectFormat, VideoScript } from "../types";
+import type {
+  AnimationStyleId,
+  AspectFormat,
+  StoryboardScene,
+  StyleProfile,
+  VideoScript,
+} from "../types";
 
 export interface SceneMediaFetchResult {
   fetchedCount: number;
   mediaPaths: string[];
   warnings: string[];
+  resolvedSources: string[];
 }
 
-function buildSearchQuery(topic: string, visualPrompt: string, fallbackEnv: string): string {
-  const cleaned = visualPrompt
+const WEB_UA =
+  "AutopremiereVideoStudio/1.0 (https://github.com/autopremiere; media@autopremiere.local)";
+
+const STOP_QUERY_WORDS = new Set([
+  "scene",
+  "character",
+  "opening",
+  "moment",
+  "illustrating",
+  "visual",
+  "story",
+  "about",
+  "their",
+  "there",
+  "with",
+  "from",
+  "into",
+  "that",
+  "this",
+  "through",
+]);
+
+function extractAsciiKeywords(raw: string, maxWords: number): string {
+  return raw
     .replace(/[^a-zA-Z0-9\s]/g, " ")
     .split(/\s+/)
-    .filter((w) => w.length > 3)
-    .slice(0, 4)
+    .map((w) => w.trim().toLowerCase())
+    .filter((w) => w.length > 2 && !STOP_QUERY_WORDS.has(w))
+    .slice(0, maxWords)
     .join(" ");
-  if (cleaned.length >= 6) return cleaned;
-  const topicWords = topic
-    .replace(/[^a-zA-Z0-9\s]/g, " ")
-    .split(/\s+/)
-    .filter((w) => w.length > 3)
-    .slice(0, 3)
-    .join(" ");
-  return `${topicWords} ${fallbackEnv.replace(/_/g, " ")}`.trim() || "cinematic story";
+}
+
+function buildSceneSearchQueries(topic: string, scene: StoryboardScene): string[] {
+  const queries: string[] = [];
+  const pushUnique = (q: string) => {
+    const clean = q.trim().replace(/\s+/g, " ");
+    if (clean.length >= 3 && !queries.includes(clean)) {
+      queries.push(clean);
+    }
+  };
+
+  if (scene.searchKeywords) {
+    pushUnique(extractAsciiKeywords(scene.searchKeywords, 4));
+  }
+  const topicWords = extractAsciiKeywords(topic, 3);
+  const promptWords = extractAsciiKeywords(scene.visualPrompt, 4);
+  if (topicWords && promptWords) {
+    pushUnique(
+      `${topicWords.split(" ").slice(0, 2).join(" ")} ${promptWords.split(" ").slice(0, 2).join(" ")}`
+    );
+  }
+  if (promptWords) pushUnique(promptWords);
+  if (topicWords) pushUnique(topicWords);
+
+  const envWord = (scene.visuals?.environment ?? "nature")
+    .replace(/_/g, " ")
+    .replace(/\bterminal\b/, "airport")
+    .trim();
+  pushUnique(envWord || "cinematic landscape");
+
+  const singleToken = (topicWords || promptWords)
+    .split(" ")
+    .find((w) => w.length >= 4);
+  if (singleToken) pushUnique(singleToken);
+
+  return queries.slice(0, 4);
+}
+
+function getStyleArtPrefix(
+  styleKind: AnimationStyleId,
+  styleProfile?: StyleProfile | null
+): string {
+  switch (styleKind) {
+    case "paper_cutout":
+      return "Layered handcrafted construction paper cutout illustration, textured kraft paper hills and characters, continuous borderless scene edge to edge";
+    case "3d_clay":
+      return "Hand-sculpted 3D claymation stop-motion scene, matte sculpted clay textures, warm rim lighting, continuous borderless background";
+    case "cartoon_90s":
+      return "1990s hand-drawn cel anime illustration, crisp dark ink outlines, vibrant warm nostalgic palette, borderless full scene";
+    case "comic_3d":
+      return "Vibrant 3D comic book illustration, subtle halftone dot texture, crisp ink contours, dynamic framing";
+    case "rubber_hose":
+      return "Vintage 1930s sepia rubber-hose ink animation scene, warm aged parchment tone, continuous background";
+    default:
+      return (
+        styleProfile?.promptDirective ||
+        "Cinematic photorealistic vertical storytelling scene, dramatic lighting, full-bleed shot"
+      );
+  }
 }
 
 interface CoverrHit {
   id?: string;
   title?: string;
-  aspect_ratio?: string;
   urls?: {
     mp4?: string;
     mp4_preview?: string;
@@ -38,226 +118,342 @@ interface CoverrHit {
   };
 }
 
-interface CoverrFetchResult {
-  filePath: string | null;
-  warning?: string;
-  authOrQuotaBlocked?: boolean;
-}
-
-async function queryCoverrHits(params: {
+/** Issue ONE batch Coverr query per video topic to preserve free/demo API rate limits. */
+async function prefetchCoverrBatch(params: {
   apiKey: string;
-  query: string;
-  verticalFilter?: boolean;
-}): Promise<{
-  hits: CoverrHit[];
-  status?: number;
-}> {
-  const search = new URLSearchParams({
-    query: params.query,
-    urls: "true",
-    page_size: "8",
-    sort: "popular",
-  });
-  if (typeof params.verticalFilter === "boolean") {
-    search.set("filter", `is_vertical:${params.verticalFilter}`);
-  }
-
-  const res = await fetch(`https://api.coverr.co/videos?${search.toString()}`, {
-    headers: { "x-api-key": params.apiKey },
-    signal: AbortSignal.timeout(12000),
-  });
-  if (!res.ok) {
-    return { hits: [], status: res.status };
-  }
-
-  const data = (await res.json()) as { hits?: CoverrHit[] };
-  return { hits: data.hits ?? [], status: res.status };
-}
-
-async function fetchCoverrAsset(params: {
-  apiKey: string;
-  query: string;
-  fallbackQuery: string;
+  topicQuery: string;
   orientation: "portrait" | "landscape";
-  outDir: string;
-  sceneIdx: number;
-  usedIds: Set<string>;
-}): Promise<CoverrFetchResult> {
-  const wantVertical = params.orientation === "portrait";
-  const attempts: Array<{ query: string; verticalFilter?: boolean }> = [
-    { query: params.query, verticalFilter: wantVertical },
-    { query: params.query },
-  ];
-  if (params.fallbackQuery && params.fallbackQuery !== params.query) {
-    attempts.push({ query: params.fallbackQuery, verticalFilter: wantVertical });
-    attempts.push({ query: params.fallbackQuery });
-  }
+}): Promise<{ hits: CoverrHit[]; warning?: string; blocked?: boolean }> {
+  const search = new URLSearchParams({
+    query: params.topicQuery,
+    urls: "true",
+    page_size: "16",
+    sort: "popular",
+    filter: `is_vertical:${params.orientation === "portrait"}`,
+  });
 
-  let hits: CoverrHit[] = [];
   try {
-    for (const attempt of attempts) {
-      const result = await queryCoverrHits({
-        apiKey: params.apiKey,
-        query: attempt.query,
-        verticalFilter: attempt.verticalFilter,
+    let res = await fetch(`https://api.coverr.co/videos?${search.toString()}`, {
+      headers: { "x-api-key": params.apiKey },
+      signal: AbortSignal.timeout(12000),
+    });
+
+    if (res.status === 401 || res.status === 403 || res.status === 429) {
+      return {
+        hits: [],
+        blocked: true,
+        warning: `Coverr API quota/rate limit hit (HTTP ${res.status}); using Pixabay / Unsplash / Wikipedia / Openverse fallbacks.`,
+      };
+    }
+
+    if (res.ok) {
+      const data = (await res.json()) as { hits?: CoverrHit[] };
+      if ((data.hits?.length ?? 0) > 0) {
+        return { hits: data.hits ?? [] };
+      }
+      // Retry once without vertical filter if orientation returned 0 hits
+      search.delete("filter");
+      res = await fetch(`https://api.coverr.co/videos?${search.toString()}`, {
+        headers: { "x-api-key": params.apiKey },
+        signal: AbortSignal.timeout(12000),
       });
-
-      if (result.status === 401 || result.status === 403) {
-        return {
-          filePath: null,
-          authOrQuotaBlocked: true,
-          warning: `Coverr API key was rejected (HTTP ${result.status}); verify COVERR_API_KEY in Settings or .env.local.`,
-        };
-      }
-      if (result.status === 429) {
-        return {
-          filePath: null,
-          authOrQuotaBlocked: true,
-          warning: "Coverr API rate limit reached (HTTP 429); using fallback visuals for remaining scenes.",
-        };
-      }
-      if (result.status && result.status >= 400) {
-        return {
-          filePath: null,
-          warning: `Coverr API returned HTTP ${result.status}; falling back for scene ${params.sceneIdx + 1}.`,
-        };
-      }
-
-      const valid = result.hits.filter(
-        (hit) => hit.urls?.mp4 || hit.urls?.mp4_preview || hit.urls?.mp4_download
-      );
-      if (valid.length > 0) {
-        hits = valid;
-        break;
+      if (res.ok) {
+        const unfiltered = (await res.json()) as { hits?: CoverrHit[] };
+        return { hits: unfiltered.hits ?? [] };
       }
     }
   } catch (err) {
     return {
-      filePath: null,
-      warning: `Coverr request error on scene ${params.sceneIdx + 1}: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      hits: [],
+      blocked: true,
+      warning: `Coverr request error: ${err instanceof Error ? err.message : String(err)}`,
     };
   }
+  return { hits: [] };
+}
 
-  if (hits.length === 0) {
-    return { filePath: null };
-  }
-
-  const chosen =
-    hits.find((hit) => !hit.id || !params.usedIds.has(hit.id)) ?? hits[0];
+async function downloadCoverrHit(params: {
+  hit: CoverrHit;
+  outDir: string;
+  sceneIdx: number;
+  usedIds: Set<string>;
+}): Promise<string | null> {
+  if (params.hit.id && params.usedIds.has(params.hit.id)) return null;
   const candidateUrls = [
-    chosen.urls?.mp4,
-    chosen.urls?.mp4_download,
-    chosen.urls?.mp4_preview,
+    params.hit.urls?.mp4,
+    params.hit.urls?.mp4_download,
+    params.hit.urls?.mp4_preview,
   ].filter((u): u is string => Boolean(u));
 
   const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.mp4`);
   for (const url of candidateUrls) {
     try {
-      const dl = await fetch(url, { signal: AbortSignal.timeout(25000) });
+      const dl = await fetch(url, { signal: AbortSignal.timeout(22000) });
       if (!dl.ok) continue;
       fs.writeFileSync(outFile, Buffer.from(await dl.arrayBuffer()));
       if (fs.statSync(outFile).size > 10000) {
-        if (chosen.id) params.usedIds.add(chosen.id);
-        return { filePath: outFile };
+        if (params.hit.id) params.usedIds.add(params.hit.id);
+        return outFile;
       }
     } catch {
-      // Try next MP4 variant URL
+      // try next URL variant
     }
   }
+  try {
+    if (fs.existsSync(outFile)) fs.unlinkSync(outFile);
+  } catch {
+    // ignore cleanup error
+  }
+  return null;
+}
 
-  if (fs.existsSync(outFile)) {
+async function fetchPixabayAsset(params: {
+  apiKey: string;
+  queries: string[];
+  outDir: string;
+  sceneIdx: number;
+  usedUrls: Set<string>;
+}): Promise<string | null> {
+  for (const q of params.queries.slice(0, 2)) {
     try {
-      fs.unlinkSync(outFile);
+      const vUrl = `https://pixabay.com/api/videos/?key=${encodeURIComponent(
+        params.apiKey
+      )}&q=${encodeURIComponent(q)}&per_page=8`;
+      const res = await fetch(vUrl, { signal: AbortSignal.timeout(10000) });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          hits?: Array<{
+            videos?: {
+              medium?: { url?: string };
+              large?: { url?: string };
+              small?: { url?: string };
+            };
+          }>;
+        };
+        for (const hit of data.hits ?? []) {
+          const link = hit.videos?.medium?.url || hit.videos?.large?.url || hit.videos?.small?.url;
+          if (!link || params.usedUrls.has(link)) continue;
+          const dl = await fetch(link, { signal: AbortSignal.timeout(22000) });
+          if (!dl.ok) continue;
+          const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.mp4`);
+          fs.writeFileSync(outFile, Buffer.from(await dl.arrayBuffer()));
+          if (fs.statSync(outFile).size > 10000) {
+            params.usedUrls.add(link);
+            return outFile;
+          }
+        }
+      }
     } catch {
-      // ignore cleanup failure
+      // continue
     }
   }
-
-  return { filePath: null };
+  return null;
 }
 
 async function fetchPexelsAsset(params: {
   apiKey: string;
-  query: string;
+  queries: string[];
   orientation: "portrait" | "landscape";
   outDir: string;
   sceneIdx: number;
+  usedUrls: Set<string>;
 }): Promise<string | null> {
-  // Prefer Pexels video clip first (short HD MP4), then fallback to Pexels photo
-  try {
-    const vidUrl = `https://api.pexels.com/videos/search?query=${encodeURIComponent(
-      params.query
-    )}&orientation=${params.orientation}&per_page=3`;
-    const vRes = await fetch(vidUrl, {
-      headers: { Authorization: params.apiKey },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (vRes.ok) {
-      const vData = (await vRes.json()) as {
-        videos?: Array<{
-          video_files?: Array<{
-            link: string;
-            quality?: string;
-            width?: number;
-            file_type?: string;
+  for (const q of params.queries.slice(0, 2)) {
+    try {
+      const vidUrl = `https://api.pexels.com/videos/search?query=${encodeURIComponent(
+        q
+      )}&orientation=${params.orientation}&per_page=6`;
+      const vRes = await fetch(vidUrl, {
+        headers: { Authorization: params.apiKey },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (vRes.ok) {
+        const vData = (await vRes.json()) as {
+          videos?: Array<{
+            video_files?: Array<{
+              link: string;
+              width?: number;
+              file_type?: string;
+            }>;
           }>;
-        }>;
-      };
-      const files = vData.videos?.[0]?.video_files ?? [];
-      const chosen =
-        files.find(
-          (f) =>
-            f.file_type === "video/mp4" &&
-            (f.width ?? 0) >= 720 &&
-            (f.width ?? 0) <= 1920
-        ) ?? files.find((f) => f.file_type === "video/mp4");
-
-      if (chosen?.link) {
-        const dl = await fetch(chosen.link, { signal: AbortSignal.timeout(20000) });
-        if (dl.ok) {
+        };
+        for (const vid of vData.videos ?? []) {
+          const files = vid.video_files ?? [];
+          const chosen =
+            files.find(
+              (f) =>
+                f.file_type === "video/mp4" &&
+                (f.width ?? 0) >= 720 &&
+                (f.width ?? 0) <= 1920
+            ) ?? files.find((f) => f.file_type === "video/mp4");
+          if (!chosen?.link || params.usedUrls.has(chosen.link)) continue;
+          const dl = await fetch(chosen.link, { signal: AbortSignal.timeout(20000) });
+          if (!dl.ok) continue;
           const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.mp4`);
           fs.writeFileSync(outFile, Buffer.from(await dl.arrayBuffer()));
           if (fs.statSync(outFile).size > 10000) {
+            params.usedUrls.add(chosen.link);
             return outFile;
           }
         }
       }
+    } catch {
+      // ignore
     }
-  } catch {
-    // Fallback to Pexels photo
   }
+  return null;
+}
 
+async function fetchUnsplashAsset(params: {
+  apiKey: string;
+  queries: string[];
+  orientation: "portrait" | "landscape";
+  outDir: string;
+  sceneIdx: number;
+  usedUrls: Set<string>;
+}): Promise<string | null> {
+  for (const q of params.queries.slice(0, 2)) {
+    try {
+      const uUrl = `https://api.unsplash.com/search/photos?query=${encodeURIComponent(
+        q
+      )}&orientation=${params.orientation}&per_page=8`;
+      const res = await fetch(uUrl, {
+        headers: { Authorization: `Client-ID ${params.apiKey}` },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        results?: Array<{ urls?: { regular?: string; full?: string } }>;
+      };
+      for (const hit of data.results ?? []) {
+        const imgUrl = hit.urls?.regular || hit.urls?.full;
+        if (!imgUrl || params.usedUrls.has(imgUrl)) continue;
+        const dl = await fetch(imgUrl, { signal: AbortSignal.timeout(15000) });
+        if (!dl.ok) continue;
+        const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.jpg`);
+        fs.writeFileSync(outFile, Buffer.from(await dl.arrayBuffer()));
+        if (fs.statSync(outFile).size > 5000) {
+          params.usedUrls.add(imgUrl);
+          return outFile;
+        }
+      }
+    } catch {
+      // continue
+    }
+  }
+  return null;
+}
+
+/** High-reliability, no-key Wikipedia PageImages visual fetcher for real story subjects. */
+async function fetchWikipediaImageAsset(params: {
+  queries: string[];
+  outDir: string;
+  sceneIdx: number;
+  usedUrls: Set<string>;
+}): Promise<string | null> {
+  for (const q of params.queries.slice(0, 3)) {
+    try {
+      const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(
+        q
+      )}&gsrlimit=10&prop=pageimages&pithumbsize=1080&format=json`;
+      const res = await fetch(url, {
+        headers: { "User-Agent": WEB_UA },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) continue;
+
+      const data = (await res.json()) as {
+        query?: {
+          pages?: Record<
+            string,
+            { thumbnail?: { source?: string; width?: number; height?: number } }
+          >;
+        };
+      };
+      const pages = Object.values(data.query?.pages ?? {});
+      for (const page of pages) {
+        const imgUrl = page.thumbnail?.source;
+        if (!imgUrl || params.usedUrls.has(imgUrl)) continue;
+        if (/\.(svg|gif|pdf|ogv|webm)(\?|$)/i.test(imgUrl)) continue;
+        if ((page.thumbnail?.width ?? 0) > 0 && (page.thumbnail?.width ?? 0) < 360) continue;
+
+        try {
+          const dl = await fetch(imgUrl, {
+            headers: { "User-Agent": WEB_UA },
+            signal: AbortSignal.timeout(12000),
+          });
+          if (!dl.ok) continue;
+          const ct = (dl.headers.get("content-type") || "").toLowerCase();
+          if (ct && !ct.includes("image/")) continue;
+          const buf = Buffer.from(await dl.arrayBuffer());
+          if (buf.byteLength < 8000) continue;
+
+          const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+          const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.${ext}`);
+          fs.writeFileSync(outFile, buf);
+          params.usedUrls.add(imgUrl);
+          return outFile;
+        } catch {
+          // try next image
+        }
+      }
+    } catch {
+      // continue
+    }
+  }
+  return null;
+}
+
+/** Single-batch Openverse query to avoid hitting anonymous daily burst limits. */
+async function prefetchOpenverseBatch(topicQuery: string): Promise<string[]> {
   try {
-    const photoUrl = `https://api.pexels.com/v1/search?query=${encodeURIComponent(
-      params.query
-    )}&orientation=${params.orientation}&per_page=3`;
-    const pRes = await fetch(photoUrl, {
-      headers: { Authorization: params.apiKey },
+    const search = new URLSearchParams({
+      q: topicQuery,
+      page_size: "16",
+      mature: "false",
+    });
+    const res = await fetch(`https://api.openverse.org/v1/images/?${search.toString()}`, {
+      headers: { "User-Agent": WEB_UA },
       signal: AbortSignal.timeout(10000),
     });
-    if (pRes.ok) {
-      const pData = (await pRes.json()) as {
-        photos?: Array<{ src?: { large2x?: string; large?: string } }>;
-      };
-      const imgUrl = pData.photos?.[0]?.src?.large2x || pData.photos?.[0]?.src?.large;
-      if (imgUrl) {
-        const dl = await fetch(imgUrl, { signal: AbortSignal.timeout(15000) });
-        if (dl.ok) {
-          const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.jpg`);
-          fs.writeFileSync(outFile, Buffer.from(await dl.arrayBuffer()));
-          if (fs.statSync(outFile).size > 4000) {
-            return outFile;
-          }
-        }
-      }
-    }
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      results?: Array<{ url?: string; thumbnail?: string }>;
+    };
+    return (data.results ?? [])
+      .map((r) => r.url || r.thumbnail)
+      .filter((u): u is string => Boolean(u && !/\.(svg|gif|tif|tiff)(\?|$)/i.test(u)));
   } catch {
-    // ignore
+    return [];
   }
+}
 
-  return null;
+async function downloadImageUrl(params: {
+  url: string;
+  outDir: string;
+  sceneIdx: number;
+  usedUrls: Set<string>;
+}): Promise<string | null> {
+  if (params.usedUrls.has(params.url)) return null;
+  try {
+    const dl = await fetch(params.url, {
+      headers: { "User-Agent": WEB_UA },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!dl.ok) return null;
+    const ct = (dl.headers.get("content-type") || "").toLowerCase();
+    if (ct && !ct.includes("image/")) return null;
+    const buf = Buffer.from(await dl.arrayBuffer());
+    if (buf.byteLength < 6000) return null;
+
+    const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+    const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.${ext}`);
+    fs.writeFileSync(outFile, buf);
+    params.usedUrls.add(params.url);
+    return outFile;
+  } catch {
+    return null;
+  }
 }
 
 async function fetchGeminiSceneImage(params: {
@@ -277,22 +473,14 @@ async function fetchGeminiSceneImage(params: {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  {
-                    text: `Cinematic atmospheric storytelling illustration, rich lighting, no text overlays: ${params.prompt}`,
-                  },
-                ],
-              },
-            ],
+            contents: [{ parts: [{ text: params.prompt }] }],
             generationConfig: { responseModalities: ["IMAGE"] },
           }),
-          signal: AbortSignal.timeout(20000),
+          signal: AbortSignal.timeout(22000),
         }
       );
       if (!res.ok) {
-        if (res.status === 429) return null; // Stop trying image models if quota is 0
+        if (res.status === 429) return null;
         continue;
       }
       const data = (await res.json()) as {
@@ -307,10 +495,7 @@ async function fetchGeminiSceneImage(params: {
       )?.inlineData;
       if (inline?.data) {
         const ext = inline.mimeType?.includes("png") ? "png" : "jpg";
-        const outFile = path.join(
-          params.outDir,
-          `scene-${params.sceneIdx + 1}.${ext}`
-        );
+        const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.${ext}`);
         fs.writeFileSync(outFile, Buffer.from(inline.data, "base64"));
         return outFile;
       }
@@ -321,35 +506,214 @@ async function fetchGeminiSceneImage(params: {
   return null;
 }
 
+async function fetchOpenAiSceneImage(params: {
+  apiKey: string;
+  prompt: string;
+  orientation: "portrait" | "landscape";
+  outDir: string;
+  sceneIdx: number;
+}): Promise<string | null> {
+  const size = params.orientation === "portrait" ? "1024x1792" : "1792x1024";
+  try {
+    const res = await fetch("https://api.openai.com/v1/images/generations", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: "dall-e-3",
+        prompt: params.prompt,
+        n: 1,
+        size,
+        response_format: "b64_json",
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      data?: Array<{ b64_json?: string; url?: string }>;
+    };
+    const b64 = data.data?.[0]?.b64_json;
+    if (b64) {
+      const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.png`);
+      fs.writeFileSync(outFile, Buffer.from(b64, "base64"));
+      return outFile;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/** Pollinations AI scene image generator with authenticated gen.pollinations.ai gateway. */
+async function fetchPollinationsSceneImage(params: {
+  prompt: string;
+  apiKey?: string;
+  preferredModel?: string;
+  orientation: "portrait" | "landscape";
+  outDir: string;
+  sceneIdx: number;
+}): Promise<{
+  filePath: string | null;
+  modelUsed?: string;
+  quotaExhausted?: boolean;
+  warning?: string;
+}> {
+  const width = params.orientation === "portrait" ? 720 : 1280;
+  const height = params.orientation === "portrait" ? 1280 : 720;
+
+  let promptHash = 0;
+  for (let i = 0; i < params.prompt.length; i++) {
+    promptHash = (promptHash * 31 + params.prompt.charCodeAt(i)) | 0;
+  }
+  const seed = (Math.abs(promptHash) % 900000) + 1000 + params.sceneIdx * 97;
+
+  const cleanPrompt = params.prompt.trim().slice(0, 420);
+  const configured = (params.preferredModel || "flux").trim();
+
+  if (params.apiKey) {
+    const models = Array.from(
+      new Set([configured, "flux", "zimage", "openmoss/moss-image"].filter(Boolean))
+    );
+    let lastWarn: string | undefined;
+
+    for (const model of models) {
+      const url = `https://gen.pollinations.ai/image/${encodeURIComponent(
+        cleanPrompt
+      )}?model=${encodeURIComponent(
+        model
+      )}&width=${width}&height=${height}&seed=${seed}&nologo=true`;
+
+      try {
+        const res = await fetch(url, {
+          headers: {
+            Authorization: `Bearer ${params.apiKey}`,
+            "User-Agent": WEB_UA,
+          },
+          signal: AbortSignal.timeout(45000),
+        });
+
+        if (res.status === 401 || res.status === 403) {
+          return {
+            filePath: null,
+            quotaExhausted: true,
+            warning: `Pollinations API auth error (HTTP ${res.status}); using stock/AI fallbacks.`,
+          };
+        }
+        if (res.status === 402 || res.status === 429) {
+          lastWarn = `Pollinations quota/rate limit on ${model} (HTTP ${res.status}).`;
+          continue;
+        }
+        if (!res.ok) {
+          lastWarn = `Pollinations ${model} returned HTTP ${res.status}.`;
+          continue;
+        }
+
+        const ct = (res.headers.get("content-type") || "").toLowerCase();
+        if (ct && !ct.includes("image/")) {
+          lastWarn = `Pollinations ${model} returned non-image response (${ct}).`;
+          continue;
+        }
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.byteLength < 8000) {
+          lastWarn = `Pollinations ${model} image payload too small (${buf.byteLength}B).`;
+          continue;
+        }
+
+        const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+        const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.${ext}`);
+        fs.writeFileSync(outFile, buf);
+        return { filePath: outFile, modelUsed: model };
+      } catch (err) {
+        lastWarn =
+          err instanceof Error
+            ? `Pollinations ${model} request failed: ${err.message}`
+            : `Pollinations ${model} request failed`;
+      }
+    }
+
+    return {
+      filePath: null,
+      quotaExhausted: Boolean(lastWarn && /402|429/.test(lastWarn)),
+      warning: lastWarn,
+    };
+  }
+
+  // Legacy anonymous fallback when no POLLINATIONS_API_KEY is configured
+  const legacyUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
+    cleanPrompt
+  )}?width=${width}&height=${height}&seed=${seed}&nologo=true`;
+
+  try {
+    const res = await fetch(legacyUrl, { signal: AbortSignal.timeout(22000) });
+    if (res.status === 402 || res.status === 429) {
+      return { filePath: null, quotaExhausted: true };
+    }
+    if (!res.ok) return { filePath: null };
+
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    if (ct && !ct.includes("image/")) return { filePath: null };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength < 8000) return { filePath: null };
+
+    const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+    const outFile = path.join(params.outDir, `scene-${params.sceneIdx + 1}.${ext}`);
+    fs.writeFileSync(outFile, buf);
+    return { filePath: outFile, modelUsed: "legacy" };
+  } catch {
+    return { filePath: null };
+  }
+}
+
 export async function resolveSceneBrollAssets(params: {
   script: VideoScript;
   format: AspectFormat;
   mediaDir: string;
+  animationStyle?: AnimationStyleId;
+  styleProfile?: StyleProfile | null;
   apiKeys?: {
     coverr?: string;
     pexels?: string;
+    pixabay?: string;
+    unsplash?: string;
+    pollinations?: string;
+    pollinationsModel?: string;
     gemini?: string;
+    openai?: string;
   };
 }): Promise<SceneMediaFetchResult> {
   const { script, format, mediaDir, apiKeys } = params;
   fs.mkdirSync(mediaDir, { recursive: true });
 
+  const styleKind: AnimationStyleId =
+    params.styleProfile?.styleKind ?? params.animationStyle ?? "auto_story";
+  const isStylizedMedium = styleKind !== "auto_story";
+
   const coverrKey = apiKeys?.coverr ?? getEnvValue("COVERR_API_KEY");
+  const pixabayKey = apiKeys?.pixabay ?? getEnvValue("PIXABAY_API_KEY");
   const pexelsKey = apiKeys?.pexels ?? getEnvValue("PEXELS_API_KEY");
+  const unsplashKey = apiKeys?.unsplash ?? getEnvValue("UNSPLASH_ACCESS_KEY");
+  const pollinationsKey =
+    apiKeys?.pollinations ?? getEnvValue("POLLINATIONS_API_KEY");
+  const pollinationsModel =
+    apiKeys?.pollinationsModel ?? (getEnvValue("POLLINATIONS_MODEL") || "flux");
   const geminiKey = apiKeys?.gemini ?? getEnvValue("GEMINI_API_KEY");
+  const openAiKey = apiKeys?.openai ?? getEnvValue("OPENAI_API_KEY");
+
   const orientation = format === "16:9" ? "landscape" : "portrait";
   const warnings: string[] = [];
   const seenWarnings = new Set<string>();
   const mediaPaths: string[] = [];
+  const resolvedSources: string[] = [];
   let fetchedCount = 0;
 
-  if (!coverrKey && !pexelsKey && !geminiKey) {
-    return { fetchedCount: 0, mediaPaths: [], warnings: [] };
-  }
-
   let coverrBlocked = false;
-  let geminiImageQuotaBlocked = false;
+  let geminiBlocked = false;
+  let openAiBlocked = false;
+  let pollinationsBlocked = false;
   const usedCoverrIds = new Set<string>();
+  const usedUrls = new Set<string>();
 
   const pushWarning = (msg?: string) => {
     if (msg && !seenWarnings.has(msg)) {
@@ -358,53 +722,263 @@ export async function resolveSceneBrollAssets(params: {
     }
   };
 
+  // Prefetch 1 Coverr batch (for auto_story or fallback) & 1 Openverse batch safely so quota lasts cleanly
+  const mainTopicQuery =
+    extractAsciiKeywords(script.topic, 3) ||
+    buildSceneSearchQueries(script.topic, script.scenes[0])[0] ||
+    "nature sky";
+
+  let coverrHits: CoverrHit[] = [];
+  if (coverrKey && !isStylizedMedium && !pollinationsKey) {
+    const batch = await prefetchCoverrBatch({
+      apiKey: coverrKey,
+      topicQuery: mainTopicQuery,
+      orientation,
+    });
+    pushWarning(batch.warning);
+    coverrBlocked = Boolean(batch.blocked);
+    coverrHits = batch.hits;
+  }
+
+  let openverseUrlsCache: string[] | null = null;
+  const getOpenverseCandidate = async (sceneIdx: number): Promise<string | null> => {
+    if (openverseUrlsCache === null) {
+      openverseUrlsCache = await prefetchOpenverseBatch(mainTopicQuery);
+    }
+    for (const u of openverseUrlsCache) {
+      const saved = await downloadImageUrl({
+        url: u,
+        outDir: mediaDir,
+        sceneIdx,
+        usedUrls,
+      });
+      if (saved) return saved;
+    }
+    return null;
+  };
+
+  const stylePrefix = getStyleArtPrefix(styleKind, params.styleProfile);
+
   for (const scene of script.scenes) {
     let savedAbs: string | null = null;
-    const envQuery = (scene.visuals?.environment ?? "city").replace(/_/g, " ").trim() || "cinematic";
-    const sceneQuery = buildSearchQuery(script.topic, scene.visualPrompt, envQuery);
+    let sourceLabel = "";
+    const queries = buildSceneSearchQueries(script.topic, scene);
+    const moodCue = scene.visuals?.lightingMood
+      ? `${scene.visuals.lightingMood} atmosphere`
+      : "";
+    const fullArtPrompt = `${stylePrefix}. ${scene.visualPrompt}${
+      moodCue ? `, ${moodCue}` : ""
+    }. Continuous borderless edge-to-edge composition filling 100% of frame, no borders, no picture frame, no watermark, no text.`;
 
-    if (coverrKey && !coverrBlocked) {
-      const coverrRes = await fetchCoverrAsset({
-        apiKey: coverrKey,
-        query: sceneQuery,
-        fallbackQuery: envQuery,
+    // Priority 0: Authenticated Pollinations AI visual generation for ALL modes when POLLINATIONS_API_KEY is set
+    if (pollinationsKey && !pollinationsBlocked) {
+      const poli = await fetchPollinationsSceneImage({
+        prompt: fullArtPrompt,
+        apiKey: pollinationsKey,
+        preferredModel: pollinationsModel,
         orientation,
         outDir: mediaDir,
         sceneIdx: scene.index,
-        usedIds: usedCoverrIds,
       });
-      pushWarning(coverrRes.warning);
-      if (coverrRes.authOrQuotaBlocked) {
-        coverrBlocked = true;
-      } else if (coverrRes.filePath) {
-        savedAbs = coverrRes.filePath;
+      if (poli.warning) pushWarning(poli.warning);
+      if (poli.quotaExhausted) {
+        pollinationsBlocked = true;
+      } else if (poli.filePath) {
+        savedAbs = poli.filePath;
+        sourceLabel = `Pollinations AI (${poli.modelUsed || pollinationsModel}, ${styleKind})`;
+      }
+    }
+
+    // Priority A: Stylized animation modes fallback to other internet AI art generators
+    if (!savedAbs && isStylizedMedium) {
+      if (!savedAbs && geminiKey && !geminiBlocked) {
+        const img = await fetchGeminiSceneImage({
+          apiKey: geminiKey,
+          prompt: fullArtPrompt,
+          outDir: mediaDir,
+          sceneIdx: scene.index,
+        });
+        if (img) {
+          savedAbs = img;
+          sourceLabel = `Gemini (${styleKind})`;
+        } else {
+          geminiBlocked = true;
+        }
+      }
+
+      if (!savedAbs && !pollinationsKey && !pollinationsBlocked) {
+        const poli = await fetchPollinationsSceneImage({
+          prompt: fullArtPrompt,
+          preferredModel: pollinationsModel,
+          orientation,
+          outDir: mediaDir,
+          sceneIdx: scene.index,
+        });
+        if (poli.quotaExhausted) {
+          pollinationsBlocked = true;
+        } else if (poli.filePath) {
+          savedAbs = poli.filePath;
+          sourceLabel = `Pollinations AI (${styleKind})`;
+        }
+      }
+
+      if (!savedAbs && openAiKey && !openAiBlocked) {
+        const oai = await fetchOpenAiSceneImage({
+          apiKey: openAiKey,
+          prompt: fullArtPrompt,
+          orientation,
+          outDir: mediaDir,
+          sceneIdx: scene.index,
+        });
+        if (oai) {
+          savedAbs = oai;
+          sourceLabel = `OpenAI Art (${styleKind})`;
+        } else {
+          openAiBlocked = true;
+        }
+      }
+    }
+
+    // Priority B: Real stock HD MP4 clips (Coverr batch -> Pixabay -> Pexels)
+    if (!savedAbs && coverrKey && !coverrBlocked) {
+      if (coverrHits.length === 0) {
+        const batch = await prefetchCoverrBatch({
+          apiKey: coverrKey,
+          topicQuery: queries[0] || mainTopicQuery,
+          orientation,
+        });
+        pushWarning(batch.warning);
+        coverrBlocked = Boolean(batch.blocked);
+        coverrHits = batch.hits;
+      }
+      for (const hit of coverrHits) {
+        const dl = await downloadCoverrHit({
+          hit,
+          outDir: mediaDir,
+          sceneIdx: scene.index,
+          usedIds: usedCoverrIds,
+        });
+        if (dl) {
+          savedAbs = dl;
+          sourceLabel = `Coverr MP4 ("${mainTopicQuery}")`;
+          break;
+        }
+      }
+    }
+
+    if (!savedAbs && pixabayKey) {
+      const px = await fetchPixabayAsset({
+        apiKey: pixabayKey,
+        queries,
+        outDir: mediaDir,
+        sceneIdx: scene.index,
+        usedUrls,
+      });
+      if (px) {
+        savedAbs = px;
+        sourceLabel = "Pixabay MP4";
       }
     }
 
     if (!savedAbs && pexelsKey) {
-      savedAbs = await fetchPexelsAsset({
+      const px = await fetchPexelsAsset({
         apiKey: pexelsKey,
-        query: sceneQuery,
+        queries,
         orientation,
         outDir: mediaDir,
         sceneIdx: scene.index,
+        usedUrls,
       });
+      if (px) {
+        savedAbs = px;
+        sourceLabel = "Pexels Media";
+      }
     }
 
-    if (!savedAbs && geminiKey && !geminiImageQuotaBlocked) {
-      const img = await fetchGeminiSceneImage({
-        apiKey: geminiKey,
-        prompt: scene.visualPrompt,
+    // Priority C: Real web photography & open-knowledge visuals (Unsplash -> Wikipedia PageImages -> Openverse batch)
+    if (!savedAbs && unsplashKey) {
+      const un = await fetchUnsplashAsset({
+        apiKey: unsplashKey,
+        queries,
+        orientation,
         outDir: mediaDir,
         sceneIdx: scene.index,
+        usedUrls,
       });
-      if (img) {
-        savedAbs = img;
-      } else {
-        geminiImageQuotaBlocked = true;
-        pushWarning(
-          "Gemini image generation unavailable on current quota; using built-in animated vector storytelling scenes."
-        );
+      if (un) {
+        savedAbs = un;
+        sourceLabel = "Unsplash Photo";
+      }
+    }
+
+    if (!savedAbs) {
+      const wiki = await fetchWikipediaImageAsset({
+        queries,
+        outDir: mediaDir,
+        sceneIdx: scene.index,
+        usedUrls,
+      });
+      if (wiki) {
+        savedAbs = wiki;
+        sourceLabel = "Wikipedia Internet Visual";
+      }
+    }
+
+    if (!savedAbs) {
+      const ov = await getOpenverseCandidate(scene.index);
+      if (ov) {
+        savedAbs = ov;
+        sourceLabel = "Openverse CC Photo";
+      }
+    }
+
+    // Priority D: Generative internet scene art fallback for auto_story
+    if (!savedAbs && !isStylizedMedium) {
+      if (geminiKey && !geminiBlocked) {
+        const img = await fetchGeminiSceneImage({
+          apiKey: geminiKey,
+          prompt: fullArtPrompt,
+          outDir: mediaDir,
+          sceneIdx: scene.index,
+        });
+        if (img) {
+          savedAbs = img;
+          sourceLabel = "Gemini Scene Image";
+        } else {
+          geminiBlocked = true;
+        }
+      }
+
+      if (!savedAbs && !pollinationsKey && !pollinationsBlocked) {
+        const poli = await fetchPollinationsSceneImage({
+          prompt: fullArtPrompt,
+          preferredModel: pollinationsModel,
+          orientation,
+          outDir: mediaDir,
+          sceneIdx: scene.index,
+        });
+        if (poli.quotaExhausted) {
+          pollinationsBlocked = true;
+        } else if (poli.filePath) {
+          savedAbs = poli.filePath;
+          sourceLabel = "Pollinations AI Scene";
+        }
+      }
+
+      if (!savedAbs && openAiKey && !openAiBlocked) {
+        const oai = await fetchOpenAiSceneImage({
+          apiKey: openAiKey,
+          prompt: fullArtPrompt,
+          orientation,
+          outDir: mediaDir,
+          sceneIdx: scene.index,
+        });
+        if (oai) {
+          savedAbs = oai;
+          sourceLabel = "OpenAI DALL-E Scene";
+        } else {
+          openAiBlocked = true;
+        }
       }
     }
 
@@ -415,9 +989,10 @@ export async function resolveSceneBrollAssets(params: {
         scene.visuals.sceneImagePath = rel;
       }
       mediaPaths.push(rel);
+      resolvedSources.push(`Scene ${scene.index + 1}: ${sourceLabel}`);
       fetchedCount++;
     }
   }
 
-  return { fetchedCount, mediaPaths, warnings };
+  return { fetchedCount, mediaPaths, warnings, resolvedSources };
 }

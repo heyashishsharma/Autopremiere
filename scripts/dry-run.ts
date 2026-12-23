@@ -9,6 +9,7 @@ async function main() {
   const rawArgs = process.argv.slice(2);
   let language: "en" | "hi" = "en";
   let targetDurationSec = 30;
+  let animationStyle: "auto_story" | "paper_cutout" | "3d_clay" | "cartoon_90s" | "comic_3d" | "rubber_hose" = "auto_story";
   const topicParts: string[] = [];
 
   for (let i = 0; i < rawArgs.length; i++) {
@@ -19,6 +20,18 @@ async function main() {
         60,
         Math.max(10, Number(rawArgs[++i]) || 30)
       );
+    } else if (rawArgs[i] === "--style" && rawArgs[i + 1]) {
+      const candidate = rawArgs[++i];
+      if (
+        candidate === "paper_cutout" ||
+        candidate === "3d_clay" ||
+        candidate === "cartoon_90s" ||
+        candidate === "comic_3d" ||
+        candidate === "rubber_hose" ||
+        candidate === "auto_story"
+      ) {
+        animationStyle = candidate;
+      }
     } else {
       topicParts.push(rawArgs[i]);
     }
@@ -34,6 +47,7 @@ async function main() {
   console.log(`Topic    : ${topic}`);
   console.log(`Language : ${language}`);
   console.log(`Duration : <= ${targetDurationSec}s`);
+  console.log(`Style    : ${animationStyle}`);
 
   createJob({
     id: jobId,
@@ -44,6 +58,7 @@ async function main() {
     format: "9:16",
     language,
     targetDurationSec,
+    animationStyle,
     targetPlatforms: ["youtube", "tiktok", "instagram"],
     quality: "draft",
     musicMood: "energetic",

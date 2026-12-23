@@ -8,6 +8,7 @@ import {
   resolvePythonBin,
 } from "../binaries";
 import type {
+  CaptionStyleVariant,
   CaptionWord,
   ColorGradePreset,
   EditDecisionList,
@@ -24,7 +25,7 @@ export async function runVideoUsePipeline(params: {
   colorGrade: ColorGradePreset;
   musicVolume?: number;
   duckingRatio?: number;
-  captionStyle?: "bold_pop" | "neon_pill" | "minimal_clean";
+  captionStyle?: CaptionStyleVariant;
   language?: VideoLanguage;
   maxDurationSec?: number;
   width?: number;

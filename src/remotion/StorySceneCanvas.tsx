@@ -1,18 +1,24 @@
 import React from "react";
-import { Img, Video, interpolate } from "remotion";
+import { Easing, Img, Video, interpolate } from "remotion";
 import type {
+  AnimationStyleId,
   CharacterAction,
   CharacterExpression,
   LightingMood,
   SceneProp,
   StoryEnvironment,
   StorySceneVisuals,
+  StyleProfile,
   WeatherEffect,
 } from "../lib/types";
 
 interface SceneCanvasProps {
   visuals: StorySceneVisuals;
   brollMediaUrl?: string;
+  sceneTitle?: string;
+  keyPointValue?: string;
+  sceneIndex?: number;
+  styleProfile?: StyleProfile | null;
   accentColor: string;
   timeSec: number;
   sceneTimeSec: number;
@@ -543,6 +549,146 @@ const TopicProp: React.FC<{
   return null;
 };
 
+const PaperCutoutDiorama: React.FC<{
+  mood: LightingMood;
+  weather: WeatherEffect;
+  expression: CharacterExpression;
+  styleProfile: StyleProfile;
+  timeSec: number;
+  vw: number;
+  vh: number;
+}> = ({ mood, weather, expression, styleProfile, timeSec, vw, vh }) => {
+  const isStormy = mood === "stormy_blue" || weather === "rain" || mood === "neon_night";
+  const skyTop = isStormy ? "#181514" : styleProfile.palette.skyTop;
+  const skyMid = isStormy ? "#292321" : styleProfile.palette.skyMid;
+  const horizon = isStormy ? "#3a322d" : styleProfile.palette.horizon;
+  const hillBack = isStormy ? "#2b3821" : "#6c8c3e";
+  const hillFront = isStormy ? "#1d2616" : "#4d7029";
+  const rimStroke = styleProfile.visualTreatment.rimLightColor || "#fbf7ed";
+  const pan = Math.sin(timeSec * 0.4) * 14;
+  const horizonY = vh * 0.66;
+  const showAlerts = expression === "amazed" || expression === "curious" || expression === "determined";
+
+  return (
+    <g>
+      <defs>
+        <linearGradient id="paper-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor={skyTop} />
+          <stop offset="60%" stopColor={skyMid} />
+          <stop offset="100%" stopColor={horizon} />
+        </linearGradient>
+        <filter id="paper-drop" x="-15%" y="-15%" width="130%" height="130%">
+          <feDropShadow dx="0" dy="8" stdDeviation="6" floodColor="#140e08" floodOpacity="0.34" />
+        </filter>
+        <pattern id="paper-fibers" width="60" height="60" patternUnits="userSpaceOnUse">
+          <circle cx="12" cy="14" r="1.2" fill="#000000" opacity="0.045" />
+          <circle cx="44" cy="36" r="1" fill="#ffffff" opacity="0.06" />
+          <path d="M22 48 L30 46" stroke="#78716c" strokeWidth="0.8" opacity="0.08" />
+        </pattern>
+      </defs>
+
+      {/* Construction-paper sky */}
+      <rect x={0} y={0} width={vw} height={vh} fill="url(#paper-sky)" />
+
+      {/* Kraft sun or crescent moon */}
+      <circle
+        cx={vw * 0.24 + pan * 0.3}
+        cy={vh * 0.2}
+        r={isStormy ? 46 : 64}
+        fill={isStormy ? "#f8fafc" : "#fbbf24"}
+        stroke={rimStroke}
+        strokeWidth={3}
+        filter="url(#paper-drop)"
+      />
+
+      {/* Fluffy wool/felt paper clouds */}
+      {[0, 1, 2].map((i) => {
+        const cx = ((vw * (0.22 + i * 0.32) + timeSec * (11 + i * 3)) % (vw + 260)) - 130;
+        const cy = vh * (0.14 + (i % 2) * 0.08);
+        return (
+          <g key={i} filter="url(#paper-drop)" opacity={isStormy ? 0.25 : 0.94}>
+            <path
+              d={`M${cx - 85} ${cy + 16} Q${cx - 95} ${cy - 18} ${cx - 48} ${cy - 16} Q${cx - 12} ${cy - 44} ${cx + 28} ${cy - 18} Q${cx + 82} ${cy - 22} ${cx + 86} ${cy + 16} Z`}
+              fill={isStormy ? "#44403c" : "#faf6ed"}
+              stroke={rimStroke}
+              strokeWidth={2.5}
+            />
+          </g>
+        );
+      })}
+
+      {/* Triangular paper mountain peaks with crisp white snow caps */}
+      <g filter="url(#paper-drop)" transform={`translate(${pan * 0.25}, 0)`}>
+        <polygon
+          points={`${vw * 0.04},${horizonY} ${vw * 0.28},${vh * 0.32} ${vw * 0.56},${horizonY}`}
+          fill={isStormy ? "#27272a" : "#445d78"}
+          stroke={rimStroke}
+          strokeWidth={3}
+        />
+        <polygon
+          points={`${vw * 0.28},${vh * 0.32} ${vw * 0.195},${vh * 0.435} ${vw * 0.25},${vh * 0.42} ${vw * 0.285},${vh * 0.45} ${vw * 0.33},${vh * 0.42} ${vw * 0.375},${vh * 0.44}`}
+          fill="#fbf8f1"
+        />
+        <polygon
+          points={`${vw * 0.45},${horizonY} ${vw * 0.76},${vh * 0.29} ${vw * 1.02},${horizonY}`}
+          fill={isStormy ? "#18181b" : "#364b63"}
+          stroke={rimStroke}
+          strokeWidth={3}
+        />
+        <polygon
+          points={`${vw * 0.76},${vh * 0.29} ${vw * 0.665},${vh * 0.415} ${vw * 0.725},${vh * 0.405} ${vw * 0.765},${vh * 0.43} ${vw * 0.815},${vh * 0.405} ${vw * 0.86},${vh * 0.425}`}
+          fill="#fbf8f1"
+        />
+      </g>
+
+      {/* Bouncing crimson exclamation cutout cue like reference reel */}
+      {showAlerts && (
+        <g
+          transform={`translate(${vw * 0.78}, ${vh * 0.34 + Math.abs(Math.sin(timeSec * 4.5)) * -10}) rotate(8)`}
+          filter="url(#paper-drop)"
+        >
+          <path d="M-8 -44 L8 -44 L5 4 L-5 4 Z" fill="#dc2626" stroke={rimStroke} strokeWidth={2.5} />
+          <circle cx={0} cy={18} r={7} fill="#dc2626" stroke={rimStroke} strokeWidth={2.5} />
+        </g>
+      )}
+
+      {/* Layered rolling kraft meadows & paper trees */}
+      <path
+        d={`M-40 ${horizonY + 20} Q${vw * 0.28} ${horizonY - 68} ${vw * 0.58} ${horizonY - 10} T${vw + 40} ${horizonY + 10} L${vw + 40} ${vh} L-40 ${vh} Z`}
+        fill={hillBack}
+        stroke={rimStroke}
+        strokeWidth={3}
+        filter="url(#paper-drop)"
+      />
+      {[0.12, 0.26, 0.74, 0.88].map((rx, idx) => (
+        <g key={idx} transform={`translate(${vw * rx}, ${horizonY - 18})`} filter="url(#paper-drop)">
+          <rect x={-7} y={-28} width={14} height={46} rx={3} fill="#78350f" stroke={rimStroke} strokeWidth={2} />
+          <circle cx={0} cy={-48} r={34} fill={isStormy ? "#273b1d" : "#5c8c30"} stroke={rimStroke} strokeWidth={2.5} />
+          <path d="M0 -82 A34 34 0 0 1 0 -14 Z" fill={isStormy ? "#1e2e16" : "#4b7524"} opacity={0.45} />
+        </g>
+      ))}
+      <path
+        d={`M-40 ${horizonY + 84} Q${vw * 0.35} ${horizonY + 18} ${vw * 0.7} ${horizonY + 62} T${vw + 40} ${horizonY + 46} L${vw + 40} ${vh} L-40 ${vh} Z`}
+        fill={hillFront}
+        stroke={rimStroke}
+        strokeWidth={3}
+        filter="url(#paper-drop)"
+      />
+      {/* Warm foreground kraft ground path */}
+      <path
+        d={`M-40 ${vh * 0.82} Q${vw * 0.5} ${vh * 0.77} ${vw + 40} ${vh * 0.83} L${vw + 40} ${vh} L-40 ${vh} Z`}
+        fill={isStormy ? "#1c1917" : "#d6b888"}
+        stroke={rimStroke}
+        strokeWidth={3}
+        filter="url(#paper-drop)"
+      />
+
+      {/* Tactile full-frame paper speckle grain */}
+      <rect x={0} y={0} width={vw} height={vh} fill="url(#paper-fibers)" pointerEvents="none" />
+    </g>
+  );
+};
+
 const StoryCharacter: React.FC<{
   action: CharacterAction;
   expression: CharacterExpression;
@@ -551,6 +697,8 @@ const StoryCharacter: React.FC<{
   hairColor: string;
   skinTone: string;
   accentColor: string;
+  styleKind: AnimationStyleId;
+  inkOutlineWidth: number;
   timeSec: number;
   x: number;
   y: number;
@@ -563,17 +711,29 @@ const StoryCharacter: React.FC<{
   hairColor,
   skinTone,
   accentColor,
+  styleKind,
+  inkOutlineWidth,
   timeSec,
   x,
   y,
   scale,
 }) => {
+  const isPaper = styleKind === "paper_cutout";
+  const isClay = styleKind === "3d_clay";
+  const isInkToon = styleKind === "cartoon_90s" || styleKind === "comic_3d" || styleKind === "rubber_hose";
+  const outlineStroke = isPaper ? "#fbf7ed" : isInkToon ? "#14110f" : "none";
+  const outlineW = isPaper ? 2.8 : isInkToon ? Math.max(2.5, inkOutlineWidth * 0.75) : 0;
+
   const isMoving = action === "walking" || action === "running";
   const speed = action === "running" ? 9 : 4.8;
   const stride = isMoving ? Math.sin(timeSec * speed) : 0;
   const bounce = isMoving
     ? Math.abs(Math.sin(timeSec * speed)) * -8
     : Math.sin(timeSec * 2.2) * -3;
+
+  // Subtle cartoon squash-and-stretch elasticity on bounce
+  const stretchY = isInkToon || isClay ? 1 + (Math.abs(bounce) / 28) * 0.04 : 1;
+  const squashX = 2 - stretchY;
 
   const leftLegAngle = stride * 26;
   const rightLegAngle = -stride * 26;
@@ -595,9 +755,12 @@ const StoryCharacter: React.FC<{
       : Math.sin(timeSec * 1.6) * 2.5;
 
   return (
-    <g transform={`translate(${x}, ${y}) scale(${scale})`}>
+    <g
+      transform={`translate(${x}, ${y}) scale(${scale * squashX}, ${scale * stretchY})`}
+      filter={isPaper ? "url(#paper-drop)" : undefined}
+    >
       {/* Dynamic Ground Shadow */}
-      <ellipse cx={0} cy={148} rx={62} ry={14} fill="#020617" opacity={0.55} />
+      <ellipse cx={0} cy={148} rx={62} ry={14} fill="#020617" opacity={0.5} />
 
       <g transform={`translate(0, ${bounce})`}>
         {/* Optional Backpack */}
@@ -609,25 +772,35 @@ const StoryCharacter: React.FC<{
             height={74}
             rx={12}
             fill="#334155"
-            stroke="#1e293b"
-            strokeWidth={3}
+            stroke={outlineW > 0 ? outlineStroke : "#1e293b"}
+            strokeWidth={outlineW > 0 ? outlineW : 3}
           />
         )}
 
         {/* Back Arm */}
         <g transform={`translate(-14, -18) rotate(${backArmAngle})`}>
-          <rect x={-9} y={0} width={18} height={68} rx={9} fill={jacketColor} opacity={0.82} />
-          <circle cx={0} cy={72} r={9} fill={skinTone} />
+          <rect
+            x={-9}
+            y={0}
+            width={18}
+            height={68}
+            rx={9}
+            fill={jacketColor}
+            opacity={0.85}
+            stroke={outlineStroke}
+            strokeWidth={outlineW}
+          />
+          <circle cx={0} cy={72} r={9} fill={skinTone} stroke={outlineStroke} strokeWidth={outlineW * 0.7} />
         </g>
 
         {/* Left & Right Articulated Legs */}
         <g transform={`translate(-14, 56) rotate(${leftLegAngle})`}>
-          <rect x={-11} y={0} width={22} height={82} rx={10} fill="#1e293b" />
-          <ellipse cx={4} cy={84} rx={17} ry={8} fill="#0f172a" />
+          <rect x={-11} y={0} width={22} height={82} rx={10} fill="#1e293b" stroke={outlineStroke} strokeWidth={outlineW} />
+          <ellipse cx={4} cy={84} rx={17} ry={8} fill="#0f172a" stroke={outlineStroke} strokeWidth={outlineW * 0.8} />
         </g>
         <g transform={`translate(14, 56) rotate(${rightLegAngle})`}>
-          <rect x={-11} y={0} width={22} height={82} rx={10} fill="#334155" />
-          <ellipse cx={4} cy={84} rx={17} ry={8} fill="#0f172a" />
+          <rect x={-11} y={0} width={22} height={82} rx={10} fill="#334155" stroke={outlineStroke} strokeWidth={outlineW} />
+          <ellipse cx={4} cy={84} rx={17} ry={8} fill="#0f172a" stroke={outlineStroke} strokeWidth={outlineW * 0.8} />
         </g>
 
         {/* Torso / Jacket */}
@@ -636,12 +809,17 @@ const StoryCharacter: React.FC<{
           y={-32}
           width={56}
           height={94}
-          rx={18}
+          rx={isClay ? 24 : 18}
           fill={jacketColor}
+          stroke={outlineStroke}
+          strokeWidth={outlineW}
         />
+        {isClay && (
+          <ellipse cx={-10} cy={-6} rx={10} ry={28} fill="#ffffff" opacity={0.18} />
+        )}
         {/* Jacket Collar & Rim Highlight */}
         <path d="M-12 -32 L0 -12 L12 -32" fill="#0f172a" opacity={0.45} />
-        <line x1={0} y1={-12} x2={0} y2={60} stroke="#ffffff" strokeOpacity={0.18} strokeWidth={2} />
+        <line x1={0} y1={-12} x2={0} y2={60} stroke="#ffffff" strokeOpacity={0.2} strokeWidth={2} />
 
         {/* Headphones if prop === "headphones" */}
         {prop === "headphones" && (
@@ -658,15 +836,31 @@ const StoryCharacter: React.FC<{
           {/* Neck */}
           <rect x={-9} y={24} width={18} height={18} rx={6} fill={skinTone} />
           {/* Head */}
-          <circle cx={0} cy={0} r={30} fill={skinTone} />
+          <circle cx={0} cy={0} r={30} fill={skinTone} stroke={outlineStroke} strokeWidth={outlineW} />
+          {isClay && (
+            <ellipse cx={-11} cy={-12} rx={9} ry={6} fill="#ffffff" opacity={0.24} transform="rotate(-24 -11 -12)" />
+          )}
           {/* Hair */}
           <path
             d="M-31 -4 C-32 -34 32 -34 31 -4 C24 -18 -18 -20 -31 -4 Z"
             fill={hairColor}
+            stroke={outlineStroke}
+            strokeWidth={outlineW * 0.7}
           />
-          {/* Eyes */}
-          <ellipse cx={10} cy={-2} rx={3.5} ry={blink ? 0.7 : 4.5} fill="#0f172a" />
-          <ellipse cx={22} cy={-2} rx={3.2} ry={blink ? 0.7 : 4.5} fill="#0f172a" />
+          {/* Eyes (big white sclera dots in paper/cartoon style, warm eyes otherwise) */}
+          {isPaper || isInkToon ? (
+            <>
+              <circle cx={10} cy={-2} r={5.5} fill="#ffffff" stroke="#18181b" strokeWidth={1.2} />
+              <circle cx={22} cy={-2} r={5.2} fill="#ffffff" stroke="#18181b" strokeWidth={1.2} />
+              <circle cx={11} cy={-2} r={blink ? 0.8 : 2.6} fill="#0f172a" />
+              <circle cx={23} cy={-2} r={blink ? 0.8 : 2.5} fill="#0f172a" />
+            </>
+          ) : (
+            <>
+              <ellipse cx={10} cy={-2} rx={3.5} ry={blink ? 0.7 : 4.5} fill="#0f172a" />
+              <ellipse cx={22} cy={-2} rx={3.2} ry={blink ? 0.7 : 4.5} fill="#0f172a" />
+            </>
+          )}
           {/* Eyebrows based on expression */}
           <line
             x1={5}
@@ -687,7 +881,9 @@ const StoryCharacter: React.FC<{
             strokeLinecap="round"
           />
           {/* Mouth */}
-          {expression === "amazed" || expression === "relieved" ? (
+          {isPaper && (expression === "amazed" || expression === "curious") ? (
+            <ellipse cx={16} cy={13} rx={5.5} ry={6.5} fill="#7f1d1d" stroke="#1c1917" strokeWidth={1.2} />
+          ) : expression === "amazed" || expression === "relieved" ? (
             <path
               d="M9 11 Q16 18 23 11"
               stroke="#7c2d12"
@@ -710,8 +906,8 @@ const StoryCharacter: React.FC<{
 
         {/* Front Arm + Topic Prop */}
         <g transform={`translate(14, -18) rotate(${frontArmAngle})`}>
-          <rect x={-9} y={0} width={18} height={66} rx={9} fill={jacketColor} />
-          <circle cx={0} cy={70} r={9} fill={skinTone} />
+          <rect x={-9} y={0} width={18} height={66} rx={9} fill={jacketColor} stroke={outlineStroke} strokeWidth={outlineW} />
+          <circle cx={0} cy={70} r={9} fill={skinTone} stroke={outlineStroke} strokeWidth={outlineW * 0.7} />
           <TopicProp prop={prop} x={6} y={64} timeSec={timeSec} accent={accentColor} />
         </g>
       </g>
@@ -794,12 +990,37 @@ const WeatherOverlay: React.FC<{
     );
   }
 
+  if (effect === "sunbeams") {
+    return (
+      <g>
+        {Array.from({ length: 4 }).map((_, i) => {
+          const xBase = vw * (0.14 + i * 0.24) + Math.sin(timeSec * 0.65 + i) * 28;
+          const topW = 70 + i * 16;
+          const botW = 240 + i * 35;
+          const beamAlpha = 0.08 + 0.05 * Math.sin(timeSec * 1.3 + i * 1.2);
+          return (
+            <polygon
+              key={i}
+              points={`${xBase},0 ${xBase + topW},0 ${xBase + botW + 140},${vh} ${xBase - 60},${vh}`}
+              fill="#fef08a"
+              opacity={beamAlpha}
+            />
+          );
+        })}
+      </g>
+    );
+  }
+
   return null;
 };
 
 export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
   visuals,
   brollMediaUrl,
+  sceneTitle,
+  keyPointValue,
+  sceneIndex = 0,
+  styleProfile,
   accentColor,
   timeSec,
   sceneTimeSec,
@@ -808,23 +1029,102 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
   height,
 }) => {
   const isVertical = height > width;
-  const progress = Math.min(1, Math.max(0, sceneTimeSec / Math.max(1, sceneDurationSec)));
+  const styleKind: AnimationStyleId = styleProfile?.styleKind ?? "auto_story";
+  const isStepped = Boolean(styleProfile?.motion.steppedMotion);
+  const stepFps = Math.max(8, styleProfile?.motion.cadenceFps || 12);
+  const animTimeSec = isStepped ? Math.floor(timeSec * stepFps) / stepFps : timeSec;
+  const animSceneTimeSec = isStepped
+    ? Math.floor(sceneTimeSec * stepFps) / stepFps
+    : sceneTimeSec;
 
-  // Smooth Cinematic Camera Motion
-  let camScale = 1.02;
-  let camTx = 0;
+  const progress = Math.min(1, Math.max(0, animSceneTimeSec / Math.max(1, sceneDurationSec)));
+
+  // Snappy Instagram-style cut-in zoom, whip entrance & blur/brightness settle on every transition
+  const punchStrength = styleProfile?.motion.cameraPunch ?? 0.11;
+  const cutPunch = interpolate(
+    sceneTimeSec,
+    [0, 0.42],
+    [sceneIndex > 0 ? punchStrength * 1.15 : punchStrength * 0.6, 0],
+    {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+    }
+  );
+  const cutWhipSign = sceneIndex % 2 === 0 ? 1 : -1;
+  const cutWhipTx =
+    sceneIndex > 0
+      ? interpolate(sceneTimeSec, [0, 0.34], [cutWhipSign * 40, 0], {
+          extrapolateLeft: "clamp",
+          extrapolateRight: "clamp",
+          easing: Easing.bezier(0.16, 1, 0.3, 1),
+        })
+      : 0;
+  const cutBlur = interpolate(sceneTimeSec, [0, 0.22], [sceneIndex > 0 ? 4.5 : 1.5, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const cutFlash = interpolate(
+    sceneTimeSec,
+    [0, 0.26],
+    [sceneIndex > 0 ? 0.18 : 0.08, 0],
+    { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
+  );
+
+  const isBrollActive = Boolean(brollMediaUrl);
+  const isVideoBroll = Boolean(brollMediaUrl && /\.mp4(\?|$)/i.test(brollMediaUrl));
+
+  // Dynamic 2.5D Camera Choreography (deep parallax for still AI artwork, clean pan for stock MP4)
+  let camScale = isBrollActive && !isVideoBroll ? 1.14 : 1.04;
+  let camTx = cutWhipTx;
   let camTy = 0;
-  if (visuals.cameraMotion === "push_in") {
-    camScale = interpolate(progress, [0, 1], [1.0, 1.09]);
-  } else if (visuals.cameraMotion === "pan_right") {
-    camScale = 1.07;
-    camTx = interpolate(progress, [0, 1], [-22, 22]);
-  } else if (visuals.cameraMotion === "pan_left") {
-    camScale = 1.07;
-    camTx = interpolate(progress, [0, 1], [22, -22]);
-  } else if (visuals.cameraMotion === "crane_up") {
-    camScale = 1.06;
-    camTy = interpolate(progress, [0, 1], [24, -18]);
+  let camRx = 0;
+  let camRy = 0;
+
+  if (isBrollActive && !isVideoBroll) {
+    const floatX = Math.sin(animTimeSec * 0.95 + sceneIndex) * 7;
+    const floatY = Math.cos(animTimeSec * 0.8 + sceneIndex) * 6;
+    if (visuals.cameraMotion === "pan_right") {
+      camScale = interpolate(progress, [0, 1], [1.13, 1.18]);
+      camTx += interpolate(progress, [0, 1], [-48, 48]) + floatX * 0.5;
+      camTy += floatY * 0.6;
+      camRy = interpolate(progress, [0, 1], [-1.5, 1.5]);
+    } else if (visuals.cameraMotion === "pan_left") {
+      camScale = interpolate(progress, [0, 1], [1.13, 1.18]);
+      camTx += interpolate(progress, [0, 1], [48, -48]) + floatX * 0.5;
+      camTy += floatY * 0.6;
+      camRy = interpolate(progress, [0, 1], [1.5, -1.5]);
+    } else if (visuals.cameraMotion === "crane_up") {
+      camScale = interpolate(progress, [0, 1], [1.13, 1.19]);
+      camTy += interpolate(progress, [0, 1], [44, -38]) + floatY * 0.5;
+      camTx += floatX * 0.7;
+      camRx = interpolate(progress, [0, 1], [1.5, -1.2]);
+    } else {
+      // Dynamic alternating push-in / dolly-pull with 2.5D tilt
+      const pushIn = sceneIndex % 2 === 0;
+      camScale = pushIn
+        ? interpolate(progress, [0, 1], [1.09, 1.22])
+        : interpolate(progress, [0, 1], [1.22, 1.10]);
+      camTy += interpolate(progress, [0, 1], pushIn ? [14, -18] : [-14, 14]) + floatY;
+      camTx += floatX;
+      camRx = interpolate(progress, [0, 1], [1.0, -0.8]);
+      camRy = Math.sin(animTimeSec * 0.55 + sceneIndex) * 0.9;
+    }
+    camScale = Math.max(camScale, 1.11) + cutPunch;
+  } else {
+    if (visuals.cameraMotion === "push_in") {
+      camScale = interpolate(progress, [0, 1], [1.01, 1.11]);
+    } else if (visuals.cameraMotion === "pan_right") {
+      camScale = 1.08;
+      camTx += interpolate(progress, [0, 1], [-26, 26]);
+    } else if (visuals.cameraMotion === "pan_left") {
+      camScale = 1.08;
+      camTx += interpolate(progress, [0, 1], [26, -26]);
+    } else if (visuals.cameraMotion === "crane_up") {
+      camScale = 1.07;
+      camTy += interpolate(progress, [0, 1], [28, -22]);
+    }
+    camScale += cutPunch;
   }
 
   const charX =
@@ -834,7 +1134,23 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
   const charY = isVertical ? height * 0.62 : height * 0.59;
   const charScale = isVertical ? 2.15 : 1.55;
 
-  const isVideoBroll = Boolean(brollMediaUrl && /\.mp4(\?|$)/i.test(brollMediaUrl));
+  const depthText = (keyPointValue || sceneTitle || "").toUpperCase();
+  const sepiaAmt = styleProfile?.visualTreatment.sepiaTone ?? 0;
+  const useHalftone = Boolean(styleProfile?.visualTreatment.halftoneDots);
+  const useScanlines = Boolean(styleProfile?.visualTreatment.crtScanlines);
+
+  const combinedFilter = [
+    cutBlur > 0.05 ? `blur(${cutBlur.toFixed(2)}px)` : "",
+    cutFlash > 0.02 ? `brightness(${(1 + cutFlash).toFixed(2)})` : "",
+    sepiaAmt > 0.05 ? `sepia(${sepiaAmt.toFixed(2)})` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const camTransform =
+    isBrollActive && !isVideoBroll
+      ? `perspective(1200px) scale(${camScale.toFixed(4)}) translate3d(${camTx.toFixed(1)}px, ${camTy.toFixed(1)}px, 0) rotateX(${camRx.toFixed(2)}deg) rotateY(${camRy.toFixed(2)}deg)`
+      : `scale(${camScale.toFixed(4)}) translate(${camTx.toFixed(1)}px, ${camTy.toFixed(1)}px)`;
 
   return (
     <div
@@ -842,81 +1158,208 @@ export const StorySceneCanvas: React.FC<SceneCanvasProps> = ({
         position: "absolute",
         inset: 0,
         overflow: "hidden",
-        transform: `scale(${camScale}) translate(${camTx}px, ${camTy}px)`,
-        transformOrigin: "center center",
       }}
     >
-      {brollMediaUrl ? (
-        isVideoBroll ? (
-          <Video
-            src={brollMediaUrl}
-            muted
-            style={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-            }}
-          />
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          overflow: "hidden",
+          transform: camTransform,
+          transformOrigin: "center center",
+          filter: combinedFilter || undefined,
+        }}
+      >
+        {brollMediaUrl ? (
+          isVideoBroll ? (
+            <Video
+              src={brollMediaUrl}
+              muted
+              loop
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+              }}
+            />
+          ) : (
+            <Img
+              src={brollMediaUrl}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+              }}
+            />
+          )
         ) : (
-          <Img
-            src={brollMediaUrl}
-            style={{
-              position: "absolute",
-              inset: 0,
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-            }}
-          />
-        )
-      ) : (
-        <svg
-          width="100%"
-          height="100%"
-          viewBox={`0 0 ${width} ${height}`}
-          preserveAspectRatio="xMidYMid slice"
-        >
-          <EnvironmentBackdrop
-            env={visuals.environment}
-            mood={visuals.lightingMood}
-            timeSec={timeSec}
-            sceneTimeSec={sceneTimeSec}
-            vw={width}
-            vh={height}
-          />
+          <svg
+            width="100%"
+            height="100%"
+            viewBox={`0 0 ${width} ${height}`}
+            preserveAspectRatio="xMidYMid slice"
+          >
+            {styleKind === "paper_cutout" && styleProfile ? (
+              <PaperCutoutDiorama
+                mood={visuals.lightingMood}
+                weather={visuals.weatherEffect}
+                expression={visuals.characterExpression}
+                styleProfile={styleProfile}
+                timeSec={animTimeSec}
+                vw={width}
+                vh={height}
+              />
+            ) : (
+              <EnvironmentBackdrop
+                env={visuals.environment}
+                mood={visuals.lightingMood}
+                timeSec={animTimeSec}
+                sceneTimeSec={animSceneTimeSec}
+                vw={width}
+                vh={height}
+              />
+            )}
 
-          <StoryCharacter
-            action={visuals.characterAction}
-            expression={visuals.characterExpression}
-            prop={visuals.prop}
-            jacketColor={visuals.jacketColor || "#0284c7"}
-            hairColor={visuals.hairColor || "#1e293b"}
-            skinTone={visuals.skinTone || "#f1c27d"}
-            accentColor={accentColor}
-            timeSec={timeSec}
-            x={charX}
-            y={charY}
-            scale={charScale}
-          />
+            {/* Subtle depth editorial stamp layered behind foreground character (AutoClip keyword_pop style) */}
+            {depthText && styleKind !== "paper_cutout" ? (
+              <text
+                x={width * 0.5}
+                y={height * (isVertical ? 0.38 : 0.42)}
+                textAnchor="middle"
+                fill={accentColor}
+                opacity={0.1}
+                fontSize={isVertical ? 148 : 132}
+                fontWeight={900}
+                letterSpacing={6}
+              >
+                {depthText.slice(0, 14)}
+              </text>
+            ) : null}
 
-          <WeatherOverlay
-            effect={visuals.weatherEffect}
-            timeSec={timeSec}
-            vw={width}
-            vh={height}
-          />
-        </svg>
+            <StoryCharacter
+              action={visuals.characterAction}
+              expression={visuals.characterExpression}
+              prop={visuals.prop}
+              jacketColor={visuals.jacketColor || "#0284c7"}
+              hairColor={visuals.hairColor || "#1e293b"}
+              skinTone={visuals.skinTone || "#f1c27d"}
+              accentColor={accentColor}
+              styleKind={styleKind}
+              inkOutlineWidth={styleProfile?.visualTreatment.inkOutlineWidth ?? 0}
+              timeSec={animTimeSec}
+              x={charX}
+              y={charY}
+              scale={charScale}
+            />
+          </svg>
+        )}
+      </div>
+
+      {/* Shared animated atmosphere layer OVER both Pollinations AI art and vector dioramas */}
+      <svg
+        width="100%"
+        height="100%"
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="xMidYMid slice"
+        style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+      >
+        {/* Comic Book radial starburst accent */}
+        {styleKind === "comic_3d" && (
+          <g
+            opacity={isBrollActive ? 0.08 : 0.16}
+            transform={`translate(${width * 0.5}, ${height * 0.45}) rotate(${animTimeSec * 8})`}
+          >
+            {Array.from({ length: 12 }).map((_, idx) => (
+              <polygon
+                key={idx}
+                points="0,0 -55,-950 55,-950"
+                fill="#facc15"
+                transform={`rotate(${idx * 30})`}
+              />
+            ))}
+          </g>
+        )}
+
+        {/* Ben-Day comic halftone dot grid overlay */}
+        {useHalftone && (
+          <>
+            <defs>
+              <pattern
+                id={`comic-halftone-${sceneIndex}`}
+                width="16"
+                height="16"
+                patternUnits="userSpaceOnUse"
+              >
+                <circle cx="4" cy="4" r="2.2" fill="#09090b" opacity="0.16" />
+                <circle cx="12" cy="12" r="2.2" fill="#09090b" opacity="0.12" />
+              </pattern>
+            </defs>
+            <rect
+              x={0}
+              y={0}
+              width={width}
+              height={height}
+              fill={`url(#comic-halftone-${sceneIndex})`}
+              opacity={isBrollActive ? 0.55 : 1}
+              pointerEvents="none"
+            />
+          </>
+        )}
+
+        {/* Floating bokeh light motes for cinematic motion depth */}
+        <g opacity={isBrollActive ? 0.24 : styleKind === "3d_clay" ? 0.52 : 0.34}>
+          {Array.from({ length: 10 }).map((_, idx) => {
+            const bx = ((idx * 173 + animTimeSec * (18 + idx * 5)) % (width + 120)) - 60;
+            const by =
+              height * (0.2 + ((idx * 0.11) % 0.6)) + Math.sin(animTimeSec * 1.4 + idx) * 26;
+            return (
+              <circle
+                key={idx}
+                cx={bx}
+                cy={by}
+                r={12 + (idx % 4) * 9}
+                fill={idx % 2 === 0 ? accentColor : "#ffffff"}
+                opacity={0.12 + Math.abs(Math.sin(animTimeSec * 1.2 + idx)) * 0.18}
+              />
+            );
+          })}
+        </g>
+
+        <WeatherOverlay
+          effect={visuals.weatherEffect}
+          timeSec={animTimeSec}
+          vw={width}
+          vh={height}
+        />
+      </svg>
+
+      {/* Retro 90s CRT / VHS scanline shimmer overlay */}
+      {useScanlines && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            backgroundImage:
+              "repeating-linear-gradient(0deg, rgba(0,0,0,0.14) 0px, rgba(0,0,0,0.14) 2px, transparent 2px, transparent 6px)",
+            opacity: 0.45,
+            pointerEvents: "none",
+          }}
+        />
       )}
 
-      {/* Subtle Cinematic Vignette & Contrast Guard for Subtitles */}
+      {/* Atmospheric Vignette & High-Contrast Scrim for Captions */}
       <div
         style={{
           position: "absolute",
           inset: 0,
           background:
-            "linear-gradient(180deg, rgba(3,7,18,0.58) 0%, rgba(3,7,18,0.06) 28%, rgba(3,7,18,0.08) 64%, rgba(3,7,18,0.78) 100%)",
+            styleKind === "paper_cutout"
+              ? "linear-gradient(180deg, rgba(20,14,8,0.22) 0%, rgba(20,14,8,0.02) 30%, rgba(20,14,8,0.08) 65%, rgba(20,14,8,0.45) 100%)"
+              : "linear-gradient(180deg, rgba(3,7,18,0.62) 0%, rgba(3,7,18,0.06) 28%, rgba(3,7,18,0.12) 58%, rgba(3,7,18,0.84) 100%)",
           pointerEvents: "none",
         }}
       />

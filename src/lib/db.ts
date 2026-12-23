@@ -3,6 +3,7 @@ import path from "node:path";
 import { getEnvValue } from "./env";
 import { getDataRoot } from "./storage";
 import type {
+  AnimationStyleId,
   AspectFormat,
   AutoPilotState,
   ColorGradePreset,
@@ -15,6 +16,7 @@ import type {
   QualityPreset,
   ScheduledPost,
   SocialPlatform,
+  StyleProfile,
   TimelineOverrides,
   VideoJob,
   VideoLanguage,
@@ -159,6 +161,15 @@ function initSchema(db: SqliteDatabase): void {
       processed_topics_json TEXT NOT NULL DEFAULT '[]'
     );
 
+    CREATE TABLE IF NOT EXISTS style_profiles (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      style_kind TEXT NOT NULL,
+      source_folder TEXT,
+      profile_json TEXT NOT NULL,
+      analyzed_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_jobs_stage ON jobs(stage);
     CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_job_logs_job ON job_logs(job_id, id);
@@ -170,6 +181,9 @@ function initSchema(db: SqliteDatabase): void {
   for (const stmt of [
     "ALTER TABLE jobs ADD COLUMN language TEXT NOT NULL DEFAULT 'en'",
     "ALTER TABLE jobs ADD COLUMN target_duration_sec INTEGER NOT NULL DEFAULT 30",
+    "ALTER TABLE jobs ADD COLUMN animation_style TEXT NOT NULL DEFAULT 'auto_story'",
+    "ALTER TABLE jobs ADD COLUMN style_profile_id TEXT",
+    "ALTER TABLE jobs ADD COLUMN style_profile_json TEXT",
     "ALTER TABLE autopilot_state ADD COLUMN default_language TEXT NOT NULL DEFAULT 'en'",
     "ALTER TABLE autopilot_state ADD COLUMN default_duration_sec INTEGER NOT NULL DEFAULT 30",
   ]) {
@@ -235,6 +249,9 @@ function rowToJob(row: Record<string, unknown>): VideoJob {
     format: (row.format as AspectFormat) || "9:16",
     language: (row.language as VideoLanguage) || "en",
     targetDurationSec: Math.min(60, Math.max(10, Number(row.target_duration_sec ?? 30))),
+    animationStyle: (row.animation_style as AnimationStyleId) || "auto_story",
+    styleProfileId: row.style_profile_id ? String(row.style_profile_id) : null,
+    styleProfile: safeJsonParse<StyleProfile | null>(row.style_profile_json, null),
     targetPlatforms: safeJsonParse<SocialPlatform[]>(row.target_platforms_json, ["youtube"]),
     quality: (row.quality as QualityPreset) || "standard",
     musicMood: (row.music_mood as MusicMood) || "energetic",
@@ -262,6 +279,9 @@ export interface CreateJobInput {
   format?: AspectFormat;
   language?: VideoLanguage;
   targetDurationSec?: number;
+  animationStyle?: AnimationStyleId;
+  styleProfileId?: string | null;
+  styleProfile?: StyleProfile | null;
   targetPlatforms?: SocialPlatform[];
   quality?: QualityPreset;
   musicMood?: MusicMood;
@@ -276,14 +296,16 @@ export function createJob(input: CreateJobInput): VideoJob {
     Math.max(10, Math.round(Number(input.targetDurationSec ?? 30)))
   );
   const lang: VideoLanguage = input.language === "hi" ? "hi" : "en";
+  const animStyle: AnimationStyleId = input.animationStyle || "auto_story";
 
   db.prepare(
     `INSERT INTO jobs (
       id, campaign_id, topic, source_type, source_url, stage, progress,
       autopilot, approval_required, format, language, target_duration_sec,
+      animation_style, style_profile_id, style_profile_json,
       target_platforms_json, quality, music_mood, color_grade, overrides_json,
       outputs_json, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, 'QUEUED', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', '{"renders":[]}', ?, ?)`
+    ) VALUES (?, ?, ?, ?, ?, 'QUEUED', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', '{"renders":[]}', ?, ?)`
   ).run(
     input.id,
     input.campaignId ?? null,
@@ -295,6 +317,9 @@ export function createJob(input: CreateJobInput): VideoJob {
     input.format ?? "9:16",
     lang,
     clampedDuration,
+    animStyle,
+    input.styleProfileId ?? null,
+    input.styleProfile ? JSON.stringify(input.styleProfile) : null,
     JSON.stringify(input.targetPlatforms ?? ["youtube", "tiktok", "instagram"]),
     input.quality ?? "standard",
     input.musicMood ?? "energetic",
@@ -307,7 +332,7 @@ export function createJob(input: CreateJobInput): VideoJob {
     input.id,
     "QUEUED",
     "info",
-    `Job queued (${lang.toUpperCase()}, target ${clampedDuration}s): "${input.topic}"`
+    `Job queued (${lang.toUpperCase()}, ${clampedDuration}s, style: ${animStyle}): "${input.topic}"`
   );
   return getJobById(input.id)!;
 }
@@ -668,4 +693,44 @@ export function getDashboardStats() {
     totalPublishedPosts,
     scheduledCount,
   };
+}
+
+export function saveStyleProfile(profile: StyleProfile): StyleProfile {
+  const db = openSqlite();
+  db.prepare(
+    `INSERT OR REPLACE INTO style_profiles (id, name, style_kind, source_folder, profile_json, analyzed_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(
+    profile.id,
+    profile.name,
+    profile.styleKind,
+    profile.sourceFolder ?? null,
+    JSON.stringify(profile),
+    profile.analyzedAt || new Date().toISOString()
+  );
+  return profile;
+}
+
+export function listStyleProfiles(): StyleProfile[] {
+  const db = openSqlite();
+  const rows = db
+    .prepare("SELECT profile_json FROM style_profiles ORDER BY analyzed_at DESC")
+    .all();
+  return rows
+    .map((r) => safeJsonParse<StyleProfile | null>(r.profile_json, null))
+    .filter((p): p is StyleProfile => Boolean(p));
+}
+
+export function getStyleProfileById(id: string): StyleProfile | null {
+  const db = openSqlite();
+  const row = db
+    .prepare("SELECT profile_json FROM style_profiles WHERE id = ?")
+    .get(id);
+  return row ? safeJsonParse<StyleProfile | null>(row.profile_json, null) : null;
+}
+
+export function deleteStyleProfile(id: string): boolean {
+  const db = openSqlite();
+  const res = db.prepare("DELETE FROM style_profiles WHERE id = ?").run(id);
+  return res.changes > 0;
 }

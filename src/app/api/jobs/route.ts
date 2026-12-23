@@ -6,8 +6,10 @@ import {
   getAutoPilotState,
   getDashboardStats,
   getRecentLogs,
+  getStyleProfileById,
   listJobs,
 } from "@/lib/db";
+import { STYLE_PRESETS } from "@/lib/engines/style-presets";
 import { ensureWorkerStarted, processVideoJob } from "@/lib/worker/pipeline";
 
 const CreateJobSchema = z.object({
@@ -19,6 +21,18 @@ const CreateJobSchema = z.object({
   format: z.enum(["9:16", "16:9", "both"]).default("9:16"),
   language: z.enum(["en", "hi"]).default("en"),
   targetDurationSec: z.number().int().min(10).max(60).default(30),
+  animationStyle: z
+    .enum([
+      "auto_story",
+      "paper_cutout",
+      "3d_clay",
+      "cartoon_90s",
+      "comic_3d",
+      "rubber_hose",
+      "custom_reference",
+    ])
+    .default("auto_story"),
+  styleProfileId: z.string().optional().nullable(),
   targetPlatforms: z
     .array(z.enum(["youtube", "tiktok", "instagram"]))
     .min(1)
@@ -53,9 +67,19 @@ export async function POST(req: Request) {
     }
 
     const id = `job_${crypto.randomUUID().slice(0, 10)}`;
+    const customProfile = parsed.data.styleProfileId
+      ? getStyleProfileById(parsed.data.styleProfileId)
+      : null;
+    const builtinProfile =
+      parsed.data.animationStyle !== "custom_reference"
+        ? STYLE_PRESETS[parsed.data.animationStyle]
+        : null;
+    const resolvedProfile = customProfile ?? builtinProfile;
+
     const job = createJob({
       id,
       ...parsed.data,
+      styleProfile: resolvedProfile,
       approvalRequired: parsed.data.autopilot ? false : parsed.data.approvalRequired,
     });
 

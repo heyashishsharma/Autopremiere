@@ -3,6 +3,7 @@
 import React, { useMemo } from "react";
 import { Player } from "@remotion/player";
 import { AutopremiereVideo } from "@/remotion/AutopremiereVideo";
+import { resolveEffectiveStyleProfile } from "@/lib/engines/style-presets";
 import type { AutopremiereVideoProps } from "@/remotion/types";
 import type { TimelineOverrides, VideoJob } from "@/lib/types";
 
@@ -33,6 +34,15 @@ export function LiveRemotionPreview({
         ? overrides.customCaptions
         : job.edl?.captions ?? [];
 
+    const effectiveStyle = resolveEffectiveStyleProfile(
+      overrides.animationStyle ?? job.animationStyle,
+      overrides.styleProfile ?? job.styleProfile
+    );
+    const captionStyle =
+      overrides.captionStyle ??
+      effectiveStyle.typography.captionVariant ??
+      "bold_pop";
+
     return {
       topic: job.topic,
       hookTitle: overrides.hookTitle || script?.hookTitle || job.topic.toUpperCase(),
@@ -54,8 +64,10 @@ export function LiveRemotionPreview({
       })),
       captions,
       captionsEnabled: overrides.captionsEnabled !== false,
-      captionStyle: overrides.captionStyle ?? "bold_pop",
+      captionStyle,
       colorGrade: overrides.colorGrade ?? job.colorGrade,
+      animationStyle: effectiveStyle.styleKind,
+      styleProfile: effectiveStyle,
       audioSrc: job.outputs.mixedAudioPath
         ? `/api/storage/${job.outputs.mixedAudioPath}`
         : undefined,

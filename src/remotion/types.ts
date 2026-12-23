@@ -1,7 +1,9 @@
 import type {
+  AnimationStyleId,
   CaptionWord,
   ColorGradePreset,
   StoryboardScene,
+  StyleProfile,
 } from "../lib/types";
 
 export interface AutopremiereVideoProps extends Record<string, unknown> {
@@ -13,8 +15,10 @@ export interface AutopremiereVideoProps extends Record<string, unknown> {
   scenes: StoryboardScene[];
   captions: CaptionWord[];
   captionsEnabled: boolean;
-  captionStyle: "bold_pop" | "neon_pill" | "minimal_clean";
+  captionStyle: "bold_pop" | "neon_pill" | "minimal_clean" | "torn_paper" | "comic_outline";
   colorGrade: ColorGradePreset;
+  animationStyle?: AnimationStyleId;
+  styleProfile?: StyleProfile | null;
   audioSrc?: string;
   durationInFrames: number;
   width: number;
@@ -32,6 +36,8 @@ export const DEFAULT_VIDEO_PROPS: AutopremiereVideoProps = {
       id: "scene-1",
       index: 0,
       title: "Terminal Departure",
+      keyPointLabel: "FRICTION",
+      keyPointValue: "60% LESS",
       narration:
         "Stepping into a packed terminal before dawn used to mean endless stress and tangled cables.",
       visualPrompt: "Traveler walking through sunlit airport terminal with suitcase",
@@ -57,6 +63,8 @@ export const DEFAULT_VIDEO_PROPS: AutopremiereVideoProps = {
       id: "scene-2",
       index: 1,
       title: "Midnight City Layover",
+      keyPointLabel: "UPGRADE",
+      keyPointValue: "3X SPEED",
       narration:
         "With one pocket smart gadget and noise-canceling focus, every connection turns effortless.",
       visualPrompt: "Traveler checking smart gadget in neon city rain",

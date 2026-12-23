@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -69,6 +70,21 @@ export function resolveFfprobePath(): string {
 
 export function resolvePythonBin(): string {
   return getEnvValue("PYTHON_BIN", "python");
+}
+
+export function resolveAutoclipPath(): string {
+  const configured = getEnvValue("AUTOCLIP_BIN");
+  if (configured && fs.existsSync(configured)) return configured;
+
+  const uvToolBin = path.join(
+    os.homedir(),
+    ".local",
+    "bin",
+    process.platform === "win32" ? "autoclip.exe" : "autoclip"
+  );
+  if (fs.existsSync(uvToolBin)) return uvToolBin;
+
+  return process.platform === "win32" ? "autoclip.exe" : "autoclip";
 }
 
 export function resolveChromePath(): string | undefined {
@@ -191,6 +207,26 @@ export async function runEngineDiagnostics(): Promise<EngineDiagnostic[]> {
       ? "Available for Remotion headless frame capture and autonomous browser publishing"
       : "Set CHROME_EXECUTABLE_PATH in settings",
   });
+
+  // 7. AutoClip CLI & MCP (highlight / kinetic template toolkit)
+  const autoclipBin = resolveAutoclipPath();
+  try {
+    const { stdout, stderr } = await execFileAsync(autoclipBin, ["--version"], { timeout: 5000 });
+    const ver = (stdout || stderr).trim() || "autoclip ready";
+    diagnostics.push({
+      name: "AutoClip CLI / MCP",
+      available: true,
+      versionOrPath: `${ver} (${autoclipBin})`,
+      details: "Local clipping, portrait speaker-tracking, and dynamic template toolkit ready",
+    });
+  } catch (err) {
+    diagnostics.push({
+      name: "AutoClip CLI / MCP",
+      available: false,
+      versionOrPath: autoclipBin,
+      details: err instanceof Error ? err.message : "AutoClip CLI not found",
+    });
+  }
 
   return diagnostics;
 }

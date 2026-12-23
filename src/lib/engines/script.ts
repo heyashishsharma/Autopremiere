@@ -8,6 +8,7 @@ import type {
   StoryboardScene,
   StoryEnvironment,
   StorySceneVisuals,
+  StyleProfile,
   VideoLanguage,
   VideoMetadata,
   VideoScript,
@@ -527,36 +528,52 @@ function buildDeterministicScript(
       ? [
           {
             title: "शुरुआती पल",
+            keyPointLabel: "शुरुआत",
+            keyPointValue: "01",
             narration: `ज़रा सोचिए, जब बात आती है ${cleanTopic} की, तो हर शुरुआत एक शांत लेकिन बड़े बदलाव से होती है।`,
           },
           {
             title: "असली चुनौती",
+            keyPointLabel: "चुनौती",
+            keyPointValue: "70%",
             narration: `अक्सर हम यहीं रुक जाते हैं, क्योंकि पुराने तरीके आज की तेज़ रफ़्तार और मुश्किलों का सामना नहीं कर पाते।`,
           },
           {
             title: "नया मोड़",
+            keyPointLabel: "बदलाव",
+            keyPointValue: "3X",
             narration: `लेकिन सही समझ और स्मार्ट टूल्स के साथ, वही मुश्किल रास्ता एक आसान और रोमांचक सफर में बदल जाता है।`,
           },
           {
             title: "गहरा असर",
+            keyPointLabel: "रफ़्तार",
+            keyPointValue: "+85%",
             narration: `हर छोटे कदम के साथ भरोसा बढ़ता है, और जो काम पहले असंभव लगता था वह अब आंखों के सामने पूरा होने लगता है।`,
           },
           {
             title: "सफलता की दिशा",
+            keyPointLabel: "नतीजा",
+            keyPointValue: "100%",
             narration: `जब तकनीक और इंसान की सोच एक साथ चलते हैं, तो हर मंज़िल पहले से कहीं ज़्यादा करीब आ जाती है।`,
           },
           {
             title: "नई शुरुआत",
+            keyPointLabel: "अगला कदम",
+            keyPointValue: "NOW",
             narration: `तो आज ही इस बदलाव को अपनाइए और अपनी कहानी को एक नया मुकाम दीजिए।`,
           },
         ]
       : [
           {
             title: "The Opening Moment",
+            keyPointLabel: "PHASE",
+            keyPointValue: "01",
             narration: `Imagine stepping right into ${cleanTopic}. Everything begins in one quiet moment before momentum takes over.`,
           },
           {
             title: "The Hidden Friction",
+            keyPointLabel: "BOTTLENECK",
+            keyPointValue: "70%",
             narration: `Most people stall right here, because ${
               contextSummary
                 ? contextSummary.split(".")[0].trim()
@@ -565,21 +582,47 @@ function buildDeterministicScript(
           },
           {
             title: "The Turning Point",
+            keyPointLabel: "MOMENTUM",
+            keyPointValue: "3X FASTER",
             narration: `Then one smart shift changes the entire pace, turning chaotic obstacles into calm, deliberate progress.`,
           },
           {
             title: "Building Momentum",
+            keyPointLabel: "CLARITY",
+            keyPointValue: "+85%",
             narration: `With each step forward, clarity compounds and every detail locks together cleanly without wasted motion.`,
           },
           {
             title: "The Breakthrough",
+            keyPointLabel: "CONTROL",
+            keyPointValue: "100%",
             narration: `What once felt exhausting now flows effortlessly, giving you back control over both time and craft.`,
           },
           {
             title: "The Horizon",
+            keyPointLabel: "NEXT MOVE",
+            keyPointValue: "2026",
             narration: `That is how ${shortTitle} turns from an intimidating challenge into an unforgettable journey.`,
           },
         ];
+
+  const cleanAsciiTopic = cleanTopic
+    .replace(/[^a-zA-Z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const baseKeywords = cleanAsciiTopic
+    .split(" ")
+    .filter((w) => w.length > 2)
+    .slice(0, 4)
+    .join(" ");
+  const topicKeywordPool = [
+    baseKeywords || "storytelling sunrise",
+    `${baseKeywords || "city life"} challenge`,
+    `${baseKeywords || "creative work"} breakthrough`,
+    `${baseKeywords || "modern world"} progress`,
+    `${baseKeywords || "future vision"} success`,
+    `${baseKeywords || "horizon"} journey`,
+  ];
 
   let cursor = 0;
   const scenes: StoryboardScene[] = Array.from({ length: count }, (_, idx) => {
@@ -590,12 +633,16 @@ function buildDeterministicScript(
       idx === count - 1
         ? Number(Math.max(2.5, targetDurationSec - cursor).toFixed(2))
         : perSceneDur;
+    const kw = topicKeywordPool[idx % topicKeywordPool.length];
     const scene: StoryboardScene = {
       id: `scene-${idx + 1}`,
       index: idx,
       title: spec.title,
       narration: spec.narration,
-      visualPrompt: `Character in ${visuals.environment} with ${visuals.prop}`,
+      visualPrompt: `${spec.title} illustrating ${cleanTopic} (${visuals.environment.replace(/_/g, " ")}, ${visuals.characterAction}, ${visuals.lightingMood.replace(/_/g, " ")})`,
+      searchKeywords: kw,
+      keyPointLabel: spec.keyPointLabel,
+      keyPointValue: spec.keyPointValue,
       accentColor: palette.accent,
       bgGradient: palette.gradient,
       startSec: Number(cursor.toFixed(2)),
@@ -639,7 +686,8 @@ function buildStoryPrompt(
   topic: string,
   targetDurationSec: number,
   language: VideoLanguage,
-  contextSummary?: string
+  contextSummary?: string,
+  styleProfile?: StyleProfile | null
 ): string {
   const count = sceneCountForDuration(targetDurationSec);
   const targetWords = Math.max(24, Math.min(138, Math.round(targetDurationSec * 2.2)));
@@ -648,10 +696,14 @@ function buildStoryPrompt(
     language === "hi"
       ? `- LANGUAGE REQUIREMENT: Write ALL spoken "narration", "title", "hookTitle", "hookSubtitle", "lowerThirdTitle", "lowerThirdSubtitle", and "metadata" fields in natural, engaging HINDI using Devanagari script (हिंदी). Keep JSON keys, "visualPrompt", and "visuals" enum values in English.`
       : `- LANGUAGE REQUIREMENT: Write in natural conversational English.`;
+  const styleRule = styleProfile
+    ? `- VISUAL ANIMATION STYLE: "${styleProfile.name}" — ${styleProfile.promptDirective}`
+    : "";
 
   return `You are an award-winning short-form visual storyteller and animation director.
 Write a vivid, emotionally engaging ${count}-scene storytelling script about: "${topic}".
 ${contextSummary ? `Context: ${contextSummary}` : ""}
+${styleRule}
 
 STRICT TIMING & LANGUAGE REQUIREMENTS:
 - Total video length MUST fit within ${targetDurationSec} seconds (NEVER more than 60 seconds).
@@ -678,7 +730,10 @@ Return STRICT JSON matching:
     {
       "title": "Scene name",
       "narration": "Vivid spoken storytelling sentences",
-      "visualPrompt": "Cinematic English description of character + environment + action",
+      "visualPrompt": "Full-bleed visual description specific to this exact story scene (no picture frames, no borders, no text overlays)",
+      "searchKeywords": "2-4 vivid English keywords for searching real internet footage/images matching this scene (e.g. 'shepherd mountains flock', 'rainy night storm')",
+      "keyPointLabel": "1-2 word stat/beat label (e.g. MOMENTUM, SPEED, STEP 01)",
+      "keyPointValue": "Short punchy callout value (e.g. 3X FASTER, +80%, ZERO STRESS)",
       "durationSec": ${perScene},
       "visuals": {
         "environment": "airport_terminal",
@@ -716,6 +771,9 @@ function hydrateParsedPayload(
       title?: string;
       narration?: string;
       visualPrompt?: string;
+      searchKeywords?: string;
+      keyPointLabel?: string;
+      keyPointValue?: string;
       durationSec?: number;
       visuals?: Partial<StorySceneVisuals>;
     }>;
@@ -749,6 +807,9 @@ function hydrateParsedPayload(
       title: s.title || `Scene ${idx + 1}`,
       narration: s.narration || topic,
       visualPrompt: s.visualPrompt || topic,
+      searchKeywords: s.searchKeywords,
+      keyPointLabel: s.keyPointLabel || (language === "hi" ? `चरण 0${idx + 1}` : `BEAT 0${idx + 1}`),
+      keyPointValue: s.keyPointValue || `${Math.round(((idx + 1) / limitedScenes.length) * 100)}%`,
       accentColor: palette.accent,
       bgGradient: palette.gradient,
       startSec: Number(cursor.toFixed(2)),
@@ -793,6 +854,7 @@ async function generateWithGemini(
   targetDurationSec: number,
   language: VideoLanguage,
   contextSummary: string | undefined,
+  styleProfile: StyleProfile | null | undefined,
   warnings: string[]
 ): Promise<{ script: VideoScript; metadata: VideoMetadata } | null> {
   const apiKey = getEnvValue("GEMINI_API_KEY");
@@ -807,7 +869,8 @@ async function generateWithGemini(
     topic,
     targetDurationSec,
     language,
-    contextSummary
+    contextSummary,
+    styleProfile
   );
 
   for (const model of models) {
@@ -868,6 +931,7 @@ async function generateWithOpenAI(
   targetDurationSec: number,
   language: VideoLanguage,
   contextSummary: string | undefined,
+  styleProfile: StyleProfile | null | undefined,
   warnings: string[]
 ): Promise<{ script: VideoScript; metadata: VideoMetadata } | null> {
   const apiKey = getEnvValue("OPENAI_API_KEY");
@@ -878,7 +942,8 @@ async function generateWithOpenAI(
     topic,
     targetDurationSec,
     language,
-    contextSummary
+    contextSummary,
+    styleProfile
   );
 
   try {
@@ -928,6 +993,7 @@ export async function generateScriptAndMetadata(
     targetDurationSec?: number;
     language?: VideoLanguage;
     contextSummary?: string;
+    styleProfile?: StyleProfile | null;
   }
 ): Promise<{
   script: VideoScript;
@@ -947,6 +1013,7 @@ export async function generateScriptAndMetadata(
     targetDurationSec,
     language,
     options?.contextSummary,
+    options?.styleProfile,
     warnings
   );
   if (geminiResult) {
@@ -958,6 +1025,7 @@ export async function generateScriptAndMetadata(
     targetDurationSec,
     language,
     options?.contextSummary,
+    options?.styleProfile,
     warnings
   );
   if (openAiResult) {

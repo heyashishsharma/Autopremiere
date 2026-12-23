@@ -7,13 +7,18 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import {
+  AmbientLightLeakOverlay,
+  FlashCutBloom,
+  KeyPointCalloutCard,
+  KineticCaptionsOverlay,
+  KineticHookCard,
+  StorySegmentProgressBar,
+} from "./ReelMotionEffects";
 import { StorySceneCanvas } from "./StorySceneCanvas";
+import { resolveEffectiveStyleProfile } from "../lib/engines/style-presets";
 import type { AutopremiereVideoProps } from "./types";
-import type {
-  CaptionWord,
-  ColorGradePreset,
-  StorySceneVisuals,
-} from "../lib/types";
+import type { ColorGradePreset, StorySceneVisuals } from "../lib/types";
 
 const FALLBACK_VISUALS: StorySceneVisuals = {
   environment: "city_night",
@@ -32,41 +37,16 @@ const FALLBACK_VISUALS: StorySceneVisuals = {
 function getGradeFilter(preset: ColorGradePreset): string {
   switch (preset) {
     case "cinematic_warm":
-      return "contrast(1.06) saturate(1.14) sepia(0.06)";
+      return "contrast(1.08) saturate(1.18) sepia(0.06)";
     case "neutral_punch":
-      return "contrast(1.1) saturate(1.08) brightness(1.02)";
+      return "contrast(1.12) saturate(1.1) brightness(1.02)";
     case "cyber_neon":
-      return "contrast(1.15) saturate(1.32) hue-rotate(-6deg)";
+      return "contrast(1.16) saturate(1.36) hue-rotate(-6deg)";
     case "noir_contrast":
-      return "contrast(1.24) saturate(0.45) brightness(0.96)";
+      return "contrast(1.26) saturate(0.45) brightness(0.96)";
     default:
       return "none";
   }
-}
-
-function getActiveCaptionPair(
-  captions: CaptionWord[],
-  timeSec: number
-): { words: CaptionWord[]; activeIndex: number } | null {
-  if (!captions.length) return null;
-  let idx = captions.findIndex(
-    (w) => timeSec >= w.startSec - 0.05 && timeSec <= w.endSec + 0.14
-  );
-  if (idx === -1) {
-    for (let i = 0; i < captions.length - 1; i++) {
-      if (timeSec > captions[i].endSec && timeSec < captions[i + 1].startSec) {
-        if (captions[i + 1].startSec - captions[i].endSec < 0.45) {
-          idx = i;
-          break;
-        }
-      }
-    }
-  }
-  if (idx === -1) return null;
-
-  const pairStart = Math.floor(idx / 2) * 2;
-  const pair = captions.slice(pairStart, pairStart + 2);
-  return { words: pair, activeIndex: idx - pairStart };
 }
 
 export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
@@ -82,9 +62,9 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
   const scaleFactor = totalSec / rawTotalSceneSec;
 
   let activeScene = scenes[0];
-  let accum = 0;
   let sceneStartSec = 0;
   let scaledSceneDuration = totalSec;
+  let accum = 0;
 
   for (const s of scenes) {
     const dur = Math.max(1, s.durationSec) * scaleFactor;
@@ -96,42 +76,44 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
     accum += dur;
   }
 
+  const activeSceneIndex = activeScene?.index ?? 0;
   const sceneTimeSec = Math.max(0, timeSec - sceneStartSec);
   const sceneFrame = Math.round(sceneTimeSec * fps);
 
-  // Smooth crossfade / dissolve pulse on scene transitions
-  const sceneOpacity = interpolate(
-    sceneTimeSec,
-    [0, 0.28],
-    [0.55, 1],
-    { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
-  );
-
-  // 0-3s Hook banner tucked cleanly in the upper atmospheric band above character
-  const showHook = timeSec <= 3.1;
-  const hookSpring = spring({
-    frame,
-    fps,
-    config: { damping: 14, stiffness: 160 },
-  });
-  const hookExit = interpolate(timeSec, [2.6, 3.1], [1, 0], {
+  // Snappy transition entrance + chapter badge slide
+  const sceneOpacity = interpolate(sceneTimeSec, [0, 0.2], [0.68, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-
-  // Subtle lower-third pill
-  const lowerThirdEntrance = spring({
-    frame: Math.max(0, frame - Math.round(fps * 1.0)),
+  const chapterSlide = spring({
+    frame: Math.min(18, sceneFrame),
     fps,
-    config: { damping: 18, stiffness: 120 },
+    config: { damping: 16, stiffness: 200 },
   });
 
-  const activeCaption = props.captionsEnabled
-    ? getActiveCaptionPair(props.captions, timeSec)
-    : null;
+  // Lower-third editorial card spring
+  const lowerThirdEntrance = spring({
+    frame: Math.max(0, frame - Math.round(fps * 0.85)),
+    fps,
+    config: { damping: 16, stiffness: 150 },
+  });
 
-  const accent = activeScene?.accentColor ?? "#38bdf8";
+  const hasActiveWord = props.captions.some(
+    (w) => timeSec >= w.startSec - 0.05 && timeSec <= w.endSec + 0.14
+  );
+
+  const activeStyle = resolveEffectiveStyleProfile(
+    props.animationStyle,
+    props.styleProfile
+  );
+  const accent =
+    activeStyle.styleKind !== "auto_story"
+      ? activeStyle.palette.accent
+      : activeScene?.accentColor ?? "#38bdf8";
   const visuals = activeScene?.visuals ?? FALLBACK_VISUALS;
+  const hasHookVisible = timeSec <= 3.25;
+  const effectiveCaptionStyle =
+    props.captionStyle || activeStyle.typography.captionVariant || "bold_pop";
 
   return (
     <AbsoluteFill
@@ -146,11 +128,15 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
     >
       {props.audioSrc ? <Audio src={props.audioSrc} /> : null}
 
-      {/* Full-Screen Storytelling Environment + Animated Character or B-Roll */}
+      {/* Full-Screen Storytelling Environment + B-Roll + Entrance Zoom Punch */}
       <div style={{ position: "absolute", inset: 0, opacity: sceneOpacity }}>
         <StorySceneCanvas
           visuals={visuals}
           brollMediaUrl={activeScene?.brollUrl}
+          sceneTitle={activeScene?.title}
+          keyPointValue={activeScene?.keyPointValue}
+          sceneIndex={activeSceneIndex}
+          styleProfile={activeStyle}
           accentColor={accent}
           timeSec={timeSec}
           sceneTimeSec={sceneTimeSec}
@@ -160,17 +146,47 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
         />
       </div>
 
-      {/* Subtle Top Chapter Pill */}
+      {/* Atmospheric Light Leaks, Specular Rays & Live Equalizer Bars */}
+      <AmbientLightLeakOverlay
+        timeSec={timeSec}
+        sceneTimeSec={sceneTimeSec}
+        accentColor={accent}
+        hasActiveWord={hasActiveWord}
+        isVertical={isVertical}
+        styleKind={activeStyle.styleKind}
+      />
+
+      {/* Luminous Flash-Cut Bloom across Scene Transitions */}
+      <FlashCutBloom
+        sceneTimeSec={sceneTimeSec}
+        sceneDurationSec={scaledSceneDuration}
+        sceneIndex={activeSceneIndex}
+        accentColor={accent}
+      />
+
+      {/* Instagram Stories Segmented Top Bar */}
+      <StorySegmentProgressBar
+        scenes={scenes}
+        activeSceneIndex={activeSceneIndex}
+        sceneTimeSec={sceneTimeSec}
+        scaledSceneDuration={scaledSceneDuration}
+        accentColor={accent}
+        isVertical={isVertical}
+      />
+
+      {/* Animated Chapter Pill + Beat Counter */}
       <div
         style={{
           position: "absolute",
-          top: isVertical ? 68 : 36,
-          left: isVertical ? 48 : 64,
-          right: isVertical ? 48 : 64,
+          top: isVertical ? 66 : 42,
+          left: isVertical ? 40 : 56,
+          right: isVertical ? 40 : 56,
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          opacity: 0.9,
+          opacity: interpolate(chapterSlide, [0, 1], [0.4, 0.96]),
+          transform: `translateY(${interpolate(chapterSlide, [0, 1], [-12, 0])}px)`,
+          zIndex: 25,
         }}
       >
         <div
@@ -178,26 +194,28 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
             display: "flex",
             alignItems: "center",
             gap: 10,
-            padding: "8px 16px",
+            padding: "8px 18px",
             borderRadius: 999,
-            backgroundColor: "rgba(5, 7, 14, 0.58)",
-            border: `1px solid ${accent}55`,
+            backgroundColor: "rgba(6, 10, 22, 0.72)",
+            border: `1.5px solid ${accent}88`,
+            boxShadow: `0 10px 26px rgba(0,0,0,0.45)`,
           }}
         >
           <div
             style={{
-              width: 8,
-              height: 8,
+              width: 9,
+              height: 9,
               borderRadius: 999,
               backgroundColor: accent,
+              boxShadow: `0 0 10px ${accent}`,
             }}
           />
           <span
             style={{
-              fontSize: isVertical ? 20 : 16,
-              fontWeight: 700,
-              letterSpacing: "0.08em",
-              color: "#e2e8f0",
+              fontSize: isVertical ? 19 : 15,
+              fontWeight: 800,
+              letterSpacing: "0.09em",
+              color: "#f8fafc",
             }}
           >
             {(activeScene?.title ?? "STORY").toUpperCase()}
@@ -208,81 +226,48 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
           style={{
             padding: "8px 16px",
             borderRadius: 999,
-            backgroundColor: "rgba(5, 7, 14, 0.58)",
-            border: "1px solid rgba(148, 163, 184, 0.25)",
-            fontSize: isVertical ? 19 : 15,
-            fontWeight: 600,
-            color: "#cbd5e1",
+            backgroundColor: "rgba(6, 10, 22, 0.72)",
+            border: "1px solid rgba(255, 255, 255, 0.2)",
+            fontSize: isVertical ? 18 : 14,
+            fontWeight: 700,
+            color: "#e2e8f0",
             fontVariantNumeric: "tabular-nums",
           }}
         >
-          {(activeScene?.index ?? 0) + 1} / {Math.max(1, scenes.length)}
+          {String(activeSceneIndex + 1).padStart(2, "0")} /{" "}
+          {String(Math.max(1, scenes.length)).padStart(2, "0")}
         </div>
       </div>
 
-      {/* First 3-Second Hook Banner (positioned in upper sky band so character stays clear) */}
-      {showHook ? (
-        <div
-          style={{
-            position: "absolute",
-            top: isVertical ? 155 : 96,
-            left: isVertical ? 48 : 84,
-            right: isVertical ? 48 : 84,
-            opacity: hookExit,
-            transform: `scale(${interpolate(hookSpring, [0, 1], [0.92, 1])}) translateY(${interpolate(
-              hookSpring,
-              [0, 1],
-              [22, 0]
-            )}px)`,
-          }}
-        >
-          <div
-            style={{
-              padding: isVertical ? "22px 28px" : "18px 28px",
-              borderRadius: 22,
-              background: "rgba(5, 8, 18, 0.68)",
-              border: `1.5px solid ${accent}88`,
-              boxShadow: "0 18px 42px rgba(0, 0, 0, 0.45)",
-            }}
-          >
-            <div
-              style={{
-                fontSize: isVertical ? 20 : 16,
-                fontWeight: 800,
-                letterSpacing: "0.14em",
-                color: accent,
-                marginBottom: 6,
-              }}
-            >
-              {props.hookSubtitle}
-            </div>
-            <div
-              style={{
-                fontSize: isVertical ? 48 : 40,
-                lineHeight: 1.08,
-                fontWeight: 900,
-                color: "#ffffff",
-                textShadow: "0 4px 16px rgba(0,0,0,0.65)",
-              }}
-            >
-              {props.hookTitle}
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {/* Staggered Word-Slam 0-3.2s Opening Hook Card */}
+      <KineticHookCard
+        hookTitle={props.hookTitle}
+        hookSubtitle={props.hookSubtitle}
+        accentColor={accent}
+        isVertical={isVertical}
+        styleProfile={activeStyle}
+      />
 
-      {/* Compact Lower-Third Story Tag */}
+      {/* Per-Scene Animated Stat / Key-Point Callout Badge (with DigitRoll) */}
+      <KeyPointCalloutCard
+        label={activeScene?.keyPointLabel}
+        value={activeScene?.keyPointValue}
+        sceneFrame={sceneFrame}
+        sceneTimeSec={sceneTimeSec}
+        accentColor={accent}
+        hasHookVisible={hasHookVisible}
+        isVertical={isVertical}
+      />
+
+      {/* Compact Lower-Third Editorial Creator Tag */}
       <div
         style={{
           position: "absolute",
-          bottom: isVertical ? 345 : 175,
-          left: isVertical ? 48 : 64,
-          opacity: interpolate(lowerThirdEntrance, [0, 1], [0, 0.92]),
-          transform: `translateX(${interpolate(
-            lowerThirdEntrance,
-            [0, 1],
-            [-28, 0]
-          )}px)`,
+          bottom: isVertical ? 328 : 172,
+          left: isVertical ? 44 : 60,
+          opacity: interpolate(lowerThirdEntrance, [0, 1], [0, 0.94]),
+          transform: `translateX(${interpolate(lowerThirdEntrance, [0, 1], [-28, 0])}px)`,
+          zIndex: 22,
         }}
       >
         <div
@@ -291,17 +276,19 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
             alignItems: "center",
             gap: 12,
             padding: "10px 18px",
-            borderRadius: 14,
-            backgroundColor: "rgba(5, 8, 18, 0.62)",
-            border: "1px solid rgba(148, 163, 184, 0.22)",
+            borderRadius: 16,
+            backgroundColor: "rgba(6, 10, 22, 0.72)",
+            border: `1px solid ${accent}44`,
+            boxShadow: "0 14px 32px rgba(0, 0, 0, 0.42)",
           }}
         >
           <div
             style={{
               width: 5,
-              height: 30,
+              height: 32,
               borderRadius: 999,
               backgroundColor: accent,
+              boxShadow: `0 0 10px ${accent}`,
             }}
           />
           <div>
@@ -316,79 +303,26 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
             </div>
             <div
               style={{
-                fontSize: isVertical ? 16 : 14,
-                fontWeight: 500,
+                fontSize: isVertical ? 15 : 13,
+                fontWeight: 600,
                 color: "#cbd5e1",
               }}
             >
-              {visuals.characterRole} · {visuals.environment.replace("_", " ")}
+              {visuals.characterRole} · {visuals.environment.replace(/_/g, " ")}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Word-by-Word Kinetic Storytelling Captions */}
-      {activeCaption ? (
-        <div
-          style={{
-            position: "absolute",
-            bottom: isVertical ? 185 : 80,
-            left: 44,
-            right: 44,
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            gap: 16,
-            flexWrap: "wrap",
-          }}
-        >
-          {activeCaption.words.map((w, idx) => {
-            const isCurrent = idx === activeCaption.activeIndex;
-            const bg =
-              props.captionStyle === "neon_pill"
-                ? isCurrent
-                  ? accent
-                  : "rgba(5, 8, 18, 0.78)"
-                : props.captionStyle === "bold_pop"
-                ? isCurrent
-                  ? "#facc15"
-                  : "rgba(5, 8, 18, 0.72)"
-                : "rgba(5, 8, 18, 0.58)";
-
-            const textColor =
-              props.captionStyle === "neon_pill"
-                ? isCurrent
-                  ? "#04121d"
-                  : "#f8fafc"
-                : props.captionStyle === "bold_pop"
-                ? isCurrent
-                  ? "#09090b"
-                  : "#ffffff"
-                : isCurrent
-                ? accent
-                : "#e2e8f0";
-
-            return (
-              <span
-                key={`${w.word}-${idx}`}
-                style={{
-                  padding: isVertical ? "12px 24px" : "9px 18px",
-                  borderRadius: 16,
-                  backgroundColor: bg,
-                  color: textColor,
-                  fontSize: isVertical ? 56 : 42,
-                  fontWeight: 900,
-                  letterSpacing: "-0.01em",
-                  textTransform: "uppercase",
-                  transform: `scale(${isCurrent ? 1.08 : 0.98})`,
-                  boxShadow: "0 12px 28px rgba(0,0,0,0.55)",
-                }}
-              >
-                {w.word}
-              </span>
-            );
-          })}
-        </div>
+      {/* High-Energy 3-Word Kinetic Instagram & Styled Captions */}
+      {props.captionsEnabled ? (
+        <KineticCaptionsOverlay
+          captions={props.captions}
+          captionStyle={effectiveCaptionStyle}
+          accentColor={accent}
+          timeSec={timeSec}
+          isVertical={isVertical}
+        />
       ) : null}
 
       {/* Minimal Bottom Progress Hairline */}
@@ -398,8 +332,9 @@ export const AutopremiereVideo: React.FC<AutopremiereVideoProps> = (props) => {
           bottom: 0,
           left: 0,
           right: 0,
-          height: 6,
-          backgroundColor: "rgba(255,255,255,0.1)",
+          height: 5,
+          backgroundColor: "rgba(255,255,255,0.12)",
+          zIndex: 30,
         }}
       >
         <div
